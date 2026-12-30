@@ -57,6 +57,7 @@ form > .principal { width: 100%; margin-top: 12px; }
 .modo + .modo { margin-top: 12px; }
 #coche .tarjeta { text-align: center; }
 #coche .grande { font-size: 34px; font-weight: 700; line-height: 1.2; margin: 24px 0; overflow-wrap: anywhere; hyphens: auto; -webkit-hyphens: auto; }
+#coche .ronda { font-size: 56px; margin: 40px 0; }
 #coche .estado { font-size: 22px; min-height: 62px; }
 #coche .veredicto { font-size: 22px; }
 #coche .botones { margin-top: 20px; }

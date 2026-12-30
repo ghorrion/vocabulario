@@ -1,12 +1,12 @@
 // Modo Coche: la app dice la palabra y escucha la respuesta. No guarda nada.
 import { crearTanda, juzgarVoz, respuestaSiNo } from './logic.js';
 
-const VOZ = { de: 'de-DE', es: 'es-ES' };
+const VOZ = { de: 'de-DE', es: 'es-ES', en: 'en-US' };
 const esperar = ms => new Promise(r => setTimeout(r, ms));
 
 /* ---------- Hablar ---------- */
 let frase; // referencia viva: si se pierde, algunos navegadores no avisan del final
-function decir(texto, idioma) {
+function decir(texto, idioma, { tono = 1, velocidad = 0.95, preferida } = {}) {
   return new Promise(fin => {
     const limpio = texto.replace(/[()]/g, ' ').trim();
     if (!limpio || !window.speechSynthesis) return fin();
@@ -14,14 +14,45 @@ function decir(texto, idioma) {
     frase.lang = VOZ[idioma];
     const codigo = v => v.lang.replace('_', '-');
     const voces = speechSynthesis.getVoices().filter(v => codigo(v).startsWith(idioma));
-    const voz = voces.find(v => codigo(v) === VOZ[idioma]) || voces[0];
+    const voz = preferida && voces.find(v => preferida.test(v.name)) || voces.find(v => codigo(v) === VOZ[idioma]) || voces[0];
     if (voz) frase.voice = voz;
-    frase.rate = 0.95;
+    frase.rate = velocidad;
+    frase.pitch = tono;
     // iOS a veces no avisa de que ha terminado: no esperar para siempre.
     const tope = setTimeout(() => { speechSynthesis.cancel(); fin(); }, 4000 + limpio.length * 150);
     frase.onend = frase.onerror = () => { clearTimeout(tope); fin(); };
     speechSynthesis.speak(frase);
   });
+}
+
+/* ---------- Sonido de acierto ---------- */
+// Se genera con Web Audio a propósito: reproducir un archivo con <audio> puede dejar sordo el micrófono en iOS 27.
+let ctx = null;
+function prepararSonido() { // desde un toque, o iOS no lo deja sonar
+  try {
+    ctx ??= new (window.AudioContext || window.webkitAudioContext)();
+    ctx.resume().catch(() => {});
+  } catch { ctx = null; }
+}
+// Un toque de campanilla. Devuelve false si no ha podido sonar.
+async function sonarAcierto() {
+  if (!ctx) return false;
+  if (ctx.state !== 'running') await Promise.race([ctx.resume().catch(() => {}), esperar(500)]);
+  if (ctx.state !== 'running') return false;
+  const t = ctx.currentTime + 0.03;
+  // Nota y armónicos de campana: los agudos se apagan antes.
+  for (const [armonico, volumen, dura] of [[1, 0.3, 0.9], [2.76, 0.09, 0.45], [5.4, 0.03, 0.2]]) {
+    const osc = ctx.createOscillator(), gan = ctx.createGain();
+    osc.frequency.value = 1318.5 * armonico;
+    gan.gain.setValueAtTime(0.0001, t);
+    gan.gain.exponentialRampToValueAtTime(volumen, t + 0.008);
+    gan.gain.exponentialRampToValueAtTime(0.0001, t + dura);
+    osc.connect(gan).connect(ctx.destination);
+    osc.start(t);
+    osc.stop(t + dura);
+  }
+  await esperar(950);
+  return true;
 }
 
 /* ---------- Escuchar ---------- */
@@ -83,15 +114,16 @@ function escuchar(idioma, { primera = false } = {}) {
 const PARADO = Symbol('parado');
 
 // pintar(estado, datos) dibuja la pantalla.
-// Estados: preparando, espera, prueba, palabra, escucha, solucion, preguntar, sinVoz, pausa, fin.
+// Estados: preparando, ronda, espera, prueba, palabra, escucha, solucion, preguntar, sinVoz, pausa, fin.
 export function crearCoche({ palabras, formas, pintar }) {
   let turno = 0;        // cambia al parar: lo que estuviera en marcha se abandona
   let partida = null;   // solo en memoria
   let enMarcha = false;
   let bloqueo = null;
+  let ronda = 0;
 
   const ui = (estado, datos = {}) => {
-    enMarcha = ['preparando', 'espera', 'palabra', 'escucha', 'solucion'].includes(estado);
+    enMarcha = ['preparando', 'ronda', 'espera', 'palabra', 'escucha', 'solucion'].includes(estado);
     pintar(estado, datos);
   };
 
@@ -132,6 +164,17 @@ export function crearCoche({ palabras, formas, pintar }) {
     return textos;
   };
 
+  // Presentación de juego de lucha, con la voz inglesa del sistema en grave.
+  async function presentar(paso) {
+    const voz = { tono: 0.4, velocidad: 0.8, preferida: /Aaron|Evan|Nathan|Reed|Rocko|Tom|Fred/ };
+    ui('ronda', { texto: `Round ${ronda}` });
+    await paso(decir(`Round ${ronda}`, 'en', voz));
+    await paso(esperar(250));
+    ui('ronda', { texto: 'Fight!' });
+    await paso(decir('Fight!', 'en', voz));
+    await paso(esperar(300));
+  }
+
   async function jugar(paso) {
     const { preguntas, conMicro } = partida;
     while (partida.i < preguntas.length) {
@@ -154,8 +197,9 @@ export function crearCoche({ palabras, formas, pintar }) {
       if (juicio === 'bien') partida.aciertos++;
       const f = formas(p);
       ui('solucion', { ...datos, juicio, de: p.de, es: p.es, formas: f });
-      if (juicio === 'bien') await hablar(paso, 'Correcto', 'es');
-      else {
+      if (juicio === 'bien') {
+        if (!await paso(sonarAcierto())) await hablar(paso, 'Correcto', 'es');
+      } else {
         const aviso = { mal: 'No. Es', articulo: 'Casi. Falla el artículo. Es', nada: 'La respuesta es' }[juicio];
         if (aviso) await hablar(paso, aviso, 'es');
         await hablar(paso, p[destino], destino);
@@ -173,7 +217,7 @@ export function crearCoche({ palabras, formas, pintar }) {
     for (let intento = 0; conMicro && intento < 3; intento++) {
       if (intento) await hablar(paso, '¿Jugamos otra vez? Di sí o no.', 'es');
       const r = respuestaSiNo(await oir(paso, 'es'));
-      if (r === 'si') { nueva(true); return jugar(paso); }
+      if (r === 'si') { nueva(true); await presentar(paso); return jugar(paso); }
       if (r === 'no') return terminar(paso);
     }
     // Sin respuesta: quedan los botones en pantalla.
@@ -189,6 +233,7 @@ export function crearCoche({ palabras, formas, pintar }) {
 
   function nueva(conMicro) {
     // Sin pasar los aciertos, todas las palabras tienen la misma probabilidad.
+    ronda++;
     const lista = palabras();
     const preguntas = crearTanda(lista.map(p => ({ id: p.id })))
       .map(q => ({ ...q, palabra: lista.find(p => p.id === q.id) }));
@@ -198,13 +243,14 @@ export function crearCoche({ palabras, formas, pintar }) {
   // Debe llamarse desde un toque: solo así deja iOS hablar y pedir el micrófono.
   function arrancar(conMicro, seguir) {
     parar();
+    prepararSonido();
     mantenerPantalla();
     if (!seguir) nueva(conMicro);
     oido = false; silencios = 0;
-    ui('preparando');
-    const saludo = decir(seguir ? 'Seguimos' : 'Empezamos', 'es');
     return ejecutar(async paso => {
-      await paso(saludo);
+      // La primera frase sale dentro del mismo toque: iOS no deja hablar si no.
+      if (seguir) { ui('preparando'); await hablar(paso, 'Seguimos', 'es'); }
+      else await presentar(paso);
       await jugar(paso);
     });
   }
@@ -218,7 +264,7 @@ export function crearCoche({ palabras, formas, pintar }) {
   });
 
   return {
-    empezar: conMicro => arrancar(conMicro, false),
+    empezar: conMicro => { ronda = 0; return arrancar(conMicro, false); },
     seguir: () => arrancar(partida.conMicro, true),
     otra: () => {
       if (!oyendo) return arrancar(partida.conMicro, false);

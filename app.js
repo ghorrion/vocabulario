@@ -409,10 +409,10 @@ function pintarCoche(estado, d) {
   const linea = (textContent, className = 'estado') => el('p', { className, textContent });
   const boton = (textContent, onclick, className = '') => el('button', { type: 'button', textContent, onclick, className });
   const botones = (...bs) => el('div', { className: 'botones' }, ...bs);
-  const palabra = d.texto ? [linea(`Palabra ${d.n} de ${d.total}`, 'nota'), el('p', { className: 'grande', lang: d.idioma, textContent: d.texto })] : [];
+  const palabra = d.n ? [linea(`Palabra ${d.n} de ${d.total}`, 'nota'), el('p', { className: 'grande', lang: d.idioma, textContent: d.texto })] : [];
   const contenido = {
-    preparando: () => [linea('Preparando… Si te lo pide, permite el micrófono.'),
-      linea('¿Se queda aquí parado?', 'nota'), botones(boton('Probar micrófono', coche.probar), boton('Sin micrófono', () => coche.empezar(false)))],
+    preparando: () => [linea('Seguimos…')],
+    ronda: () => [linea(d.texto, 'grande ronda')],
     espera: () => [linea('Un momento…')],
     prueba: () => [linea(d.aviso || 'Prueba terminada', 'grande'), ...d.lineas.map(t => linea(t, 'nota')),
       ...(d.codigo ? [linea(d.codigo, 'grande'), linea('Este es el código de la prueba.', 'nota'),
