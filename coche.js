@@ -25,102 +25,65 @@ function decir(texto, idioma) {
 }
 
 /* ---------- Escuchar ---------- */
+// iOS 27 deja el micrófono sordo (arranca, pero no le llega sonido) si se corta una escucha con
+// stop() o abort(), y a veces durante minutos: https://bugs.webkit.org/show_bug.cgi?id=321436
+// Lo que lo evita: hablar justo antes de cada escucha, un reconocedor nuevo cada vez y dejar que
+// termine solo. Solo se corta si no acaba nunca o si se sale del juego.
 const Reconocedor = window.SpeechRecognition || window.webkitSpeechRecognition;
 let oyendo = null;
 class SinVoz extends Error {}
 
-// Devuelve las transcripciones posibles ([] si hay silencio). Lanza SinVoz si no se puede escuchar.
-function escuchar(idioma, { soloProbar = false } = {}) {
+// Devuelve { textos, sonido }: transcripciones posibles ([] si hay silencio) y si ha llegado algún sonido.
+// Lanza SinVoz si no se puede escuchar.
+function escuchar(idioma, { primera = false } = {}) {
   return new Promise((ok, mal) => {
     if (!Reconocedor) return mal(new SinVoz('no-disponible'));
     const r = new Reconocedor();
-    let textos = [], reloj, hecho = false, arrancado = false;
-    const cerrar = error => {
+    let textos = [], sonido = false, fijo = false, reloj, hecho = false, arrancado = false;
+    const cerrar = (error, cortar = true) => {
       if (hecho) return;
       hecho = true;
       clearTimeout(reloj);
       oyendo = null;
-      try { r.abort(); } catch { /* ya parado */ }
-      if (error) mal(new SinVoz(error)); else ok(textos);
+      if (cortar) try { r.abort(); } catch { /* ya parado */ }
+      if (error) mal(new SinVoz(error)); else ok({ textos, sonido });
     };
     const alCabo = (ms, error) => { clearTimeout(reloj); reloj = setTimeout(() => cerrar(error), ms); };
     r.lang = VOZ[idioma];
+    r.continuous = false;
     r.interimResults = true;
     r.maxAlternatives = 5;
-    r.onstart = () => { arrancado = true; if (soloProbar) cerrar(); else alCabo(8000); };
+    r.onstart = () => { arrancado = true; alCabo(20000); };
+    r.onsoundstart = r.onspeechstart = () => { sonido = true; };
     r.onresult = ev => {
+      if (fijo) return;
+      sonido = true;
       const partes = [...ev.results];
       const n = Math.max(...partes.map(p => p.length));
       textos = Array.from({ length: n }, (_, k) => partes.map(p => (p[k] || p[0]).transcript).join(' ').trim()).filter(Boolean);
-      // iOS no siempre marca el resultado como definitivo: vale tras un momento sin cambios.
-      if (partes.every(p => p.isFinal)) cerrar(); else if (textos.length) alCabo(1400);
+      alCabo(8000); // ya hay respuesta: se espera a que iOS cierre la escucha
     };
-    r.onerror = ev => cerrar(['no-speech', 'aborted'].includes(ev.error) ? null : ev.error || 'desconocido');
-    r.onend = () => cerrar(arrancado ? null : 'no-arranca');
-    oyendo = { cancelar: () => { textos = []; cerrar(); } };
-    // La primera vez sale el permiso del micrófono: hay que dar tiempo a aceptarlo.
-    alCabo(soloProbar ? 30000 : 4000, 'no-arranca');
-    try { r.start(); } catch (e) { cerrar(e.name || 'start'); }
-  });
-}
-
-/* ---------- Prueba del micrófono ---------- */
-// Escucha apuntando todo lo que pasa. nivel: 0 nada, 1 error, 2 arranca, 3 detecta sonido, 4 entiende.
-function sondear(ms) {
-  return new Promise(fin => {
-    if (!Reconocedor) return fin({ nivel: 0, detalle: 'no existe' });
-    const r = new Reconocedor();
-    let nivel = 0, detalle = 'sin respuesta', hecho = false;
-    const cerrar = () => {
-      if (hecho) return;
-      hecho = true;
-      clearTimeout(reloj);
-      oyendo = null;
-      try { r.abort(); } catch { /* ya parado */ }
-      fin({ nivel, detalle });
+    r.onerror = ev => {
+      if (['no-speech', 'aborted'].includes(ev.error)) return; // después llega onend
+      cerrar(ev.error || 'desconocido', false);
     };
-    const sube = (n, d) => { if (n > nivel) { nivel = n; detalle = d; } };
-    const reloj = setTimeout(cerrar, ms);
-    r.lang = VOZ.es;
-    r.interimResults = true;
-    r.onstart = () => sube(2, 'arranca, pero no oye');
-    r.onsoundstart = r.onspeechstart = () => sube(3, 'oye, pero no entiende');
-    r.onresult = ev => { sube(4, `entiende: ${ev.results[0][0].transcript}`); if (ev.results[0].isFinal) cerrar(); };
-    r.onerror = ev => { if (nivel < 4) { detalle = `${detalle} (${ev.error})`; nivel = nivel || 1; } cerrar(); };
-    r.onend = cerrar;
-    oyendo = { cancelar: cerrar };
-    try { r.start(); } catch (e) { nivel = 1; detalle = e.name; cerrar(); }
+    r.onend = () => cerrar(arrancado ? null : 'no-arranca', false);
+    oyendo = {
+      cancelar: () => { textos = []; cerrar(); },
+      // Respuesta dada con un botón: también se deja terminar la escucha.
+      responder: t => { textos = [t]; fijo = true; alCabo(6000); },
+    };
+    // La primera vez puede salir el permiso del micrófono: hay que dar tiempo a aceptarlo.
+    alCabo(primera ? 30000 : 6000, 'no-arranca');
+    try { r.start(); } catch (e) { cerrar(e.name || 'start', false); }
   });
-}
-
-// Micrófono sin el reconocimiento de Apple. nivel: 0 no se puede abrir, 1 silencio, 2 llega sonido.
-async function medirSonido(ms) {
-  let flujo, ctx;
-  try {
-    flujo = await navigator.mediaDevices.getUserMedia({ audio: true });
-    ctx = new (window.AudioContext || window.webkitAudioContext)();
-    await Promise.race([ctx.resume(), esperar(1000)]);
-    const an = ctx.createAnalyser(), datos = new Float32Array(an.fftSize);
-    ctx.createMediaStreamSource(flujo).connect(an);
-    let pico = 0;
-    for (const hasta = Date.now() + ms; Date.now() < hasta; await esperar(50)) {
-      an.getFloatTimeDomainData(datos);
-      for (const x of datos) pico = Math.max(pico, Math.abs(x));
-    }
-    return { nivel: pico > 0.02 ? 2 : 1, detalle: `volumen ${Math.round(pico * 100)} (${ctx.state})` };
-  } catch (e) {
-    return { nivel: 0, detalle: e.name || 'error' };
-  } finally {
-    flujo?.getTracks().forEach(t => t.stop());
-    ctx?.close().catch(() => {});
-  }
 }
 
 /* ---------- Juego ---------- */
 const PARADO = Symbol('parado');
 
 // pintar(estado, datos) dibuja la pantalla.
-// Estados: preparando, prueba, palabra, escucha, solucion, preguntar, sinVoz, pausa, fin.
+// Estados: preparando, espera, prueba, palabra, escucha, solucion, preguntar, sinVoz, pausa, fin.
 export function crearCoche({ palabras, formas, pintar }) {
   let turno = 0;        // cambia al parar: lo que estuviera en marcha se abandona
   let partida = null;   // solo en memoria
@@ -128,7 +91,7 @@ export function crearCoche({ palabras, formas, pintar }) {
   let bloqueo = null;
 
   const ui = (estado, datos = {}) => {
-    enMarcha = ['preparando', 'palabra', 'escucha', 'solucion'].includes(estado);
+    enMarcha = ['preparando', 'espera', 'palabra', 'escucha', 'solucion'].includes(estado);
     pintar(estado, datos);
   };
 
@@ -160,9 +123,13 @@ export function crearCoche({ palabras, formas, pintar }) {
     }
   }
   const hablar = (paso, texto, idioma) => paso(decir(texto, idioma));
+  // Siempre justo después de hablar. Si repetidamente no llega sonido, avisa en vez de seguir a ciegas.
+  let oido = false, silencios = 0;
   const oir = async (paso, idioma) => {
-    await paso(esperar(200)); // para que no se oiga a sí misma
-    return paso(escuchar(idioma));
+    const { textos, sonido } = await paso(escuchar(idioma, { primera: !oido && !silencios }));
+    if (sonido || textos.length) { oido = true; silencios = 0; }
+    else if (++silencios >= (oido ? 4 : 2)) throw new SinVoz('sordo');
+    return textos;
   };
 
   async function jugar(paso) {
@@ -170,7 +137,7 @@ export function crearCoche({ palabras, formas, pintar }) {
     while (partida.i < preguntas.length) {
       const { palabra: p, sentido } = preguntas[partida.i], destino = sentido === 'de' ? 'es' : 'de';
       const datos = { n: partida.i + 1, total: preguntas.length, texto: p[sentido], idioma: sentido };
-      let juicio, silencios = 0;
+      let juicio, intentos = 0;
       do {
         ui('palabra', datos);
         await hablar(paso, p[sentido], sentido);
@@ -179,8 +146,8 @@ export function crearCoche({ palabras, formas, pintar }) {
         const textos = await oir(paso, destino);
         juicio = juzgarVoz(textos, p, sentido, palabras());
         datos.oido = textos[0];
-        if (juicio === 'nada') silencios++;
-      } while (juicio === 'repite' || juicio === 'nada' && silencios < 2);
+        if (juicio === 'nada') intentos++;
+      } while (juicio === 'repite' || juicio === 'nada' && intentos < 2);
 
       // Ya contestada: si se pausa durante la solución, no se vuelve a preguntar ni a contar.
       partida.i++;
@@ -231,12 +198,13 @@ export function crearCoche({ palabras, formas, pintar }) {
   // Debe llamarse desde un toque: solo así deja iOS hablar y pedir el micrófono.
   function arrancar(conMicro, seguir) {
     parar();
-    window.speechSynthesis?.speak(new SpeechSynthesisUtterance(' '));
     mantenerPantalla();
     if (!seguir) nueva(conMicro);
+    oido = false; silencios = 0;
     ui('preparando');
+    const saludo = decir(seguir ? 'Seguimos' : 'Empezamos', 'es');
     return ejecutar(async paso => {
-      if (conMicro) await paso(escuchar('es', { soloProbar: true }));
+      await paso(saludo);
       await jugar(paso);
     });
   }
@@ -252,29 +220,34 @@ export function crearCoche({ palabras, formas, pintar }) {
   return {
     empezar: conMicro => arrancar(conMicro, false),
     seguir: () => arrancar(partida.conMicro, true),
-    otra: () => arrancar(partida.conMicro, false),
-    // Cuatro pruebas por separado: escuchar tras un toque, abrir el micrófono, hablar y escuchar sin toque.
+    otra: () => {
+      if (!oyendo) return arrancar(partida.conMicro, false);
+      oyendo.responder('sí');
+      ui('espera');
+    },
+    // Tres rondas de hablar y escuchar, como en el juego. Código: 0 no arranca, 1 sordo, 2 oye, 3 entiende.
     probar: () => {
       parar();
       partida = null;
       const lineas = [], codigo = [navigator.standalone || matchMedia('(display-mode: standalone)').matches ? 'app' : 'web'];
       const ver = aviso => ui('prueba', { lineas: [...lineas], aviso, codigo: aviso ? null : codigo.join('-') });
-      const anotar = (letra, nombre, r) => { lineas.push(`${nombre}: ${r.detalle}`); codigo.push(letra + r.nivel); };
-      const primera = sondear(8000);
-      ver('Di en voz alta: uno, dos, tres.');
       return ejecutar(async paso => {
-        anotar('A', '1. Escuchar', await paso(primera));
-        ver('Otra vez: uno, dos, tres.');
-        await paso(esperar(500));
-        anotar('B', '2. Micrófono', await paso(medirSonido(4000)));
-        ver('Ahora hablo yo.');
-        const t0 = Date.now();
-        await paso(decir('Ahora hablo yo. Después, di otra vez uno, dos, tres.', 'es'));
-        const s = Math.round((Date.now() - t0) / 100) / 10;
-        anotar('C', '3. Hablar', { nivel: s < 1 ? 0 : s > 11 ? 1 : 2, detalle: `${s} s` });
-        ver('Por última vez: uno, dos, tres.');
-        await paso(esperar(300));
-        anotar('D', '4. Escuchar después de hablar', await paso(sondear(8000)));
+        for (let n = 1; n <= 3; n++) {
+          ver('Escucha…');
+          await hablar(paso, `Prueba ${n}. Di: uno, dos, tres.`, 'es');
+          ver('🎤 Di: uno, dos, tres');
+          let nivel, detalle;
+          try {
+            const { textos, sonido } = await paso(escuchar('es', { primera: n === 1 }));
+            nivel = textos.length ? 3 : sonido ? 2 : 1;
+            detalle = textos[0] ? `entiendo «${textos[0]}»` : sonido ? 'oigo, pero no entiendo' : 'no me llega sonido';
+          } catch (e) {
+            if (!(e instanceof SinVoz)) throw e;
+            nivel = 0; detalle = e.message;
+          }
+          lineas.push(`Prueba ${n}: ${detalle}`);
+          codigo.push(nivel);
+        }
         ver(null);
       });
     },

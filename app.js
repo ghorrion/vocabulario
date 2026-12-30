@@ -401,6 +401,7 @@ const MOTIVOS = {
   'not-allowed': 'No hay permiso para usar el micrófono, o iOS no lo permite en esta app.',
   'service-not-allowed': 'iOS no permite reconocer la voz en esta app. Comprueba que esté activado Ajustes → General → Teclado → Dictado.',
   'no-disponible': 'Aquí no hay reconocimiento de voz.',
+  'sordo': 'El micrófono está encendido, pero no me llega sonido. Es un fallo conocido de iOS 27: cierra la app del todo, espera un minuto y vuelve a abrirla.',
   'network': 'Para reconocer la voz hace falta conexión a internet.',
 };
 const VEREDICTOS = { bien: '✓ Correcto', mal: '✗ Incorrecto', articulo: '✗ Falla el artículo', nada: 'No te he oído' };
@@ -412,6 +413,7 @@ function pintarCoche(estado, d) {
   const contenido = {
     preparando: () => [linea('Preparando… Si te lo pide, permite el micrófono.'),
       linea('¿Se queda aquí parado?', 'nota'), botones(boton('Probar micrófono', coche.probar), boton('Sin micrófono', () => coche.empezar(false)))],
+    espera: () => [linea('Un momento…')],
     prueba: () => [linea(d.aviso || 'Prueba terminada', 'grande'), ...d.lineas.map(t => linea(t, 'nota')),
       ...(d.codigo ? [linea(d.codigo, 'grande'), linea('Este es el código de la prueba.', 'nota'),
         botones(boton('Repetir', coche.probar), boton('Jugar', () => coche.empezar(true), 'principal'))] : [])],
