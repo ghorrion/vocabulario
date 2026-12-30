@@ -131,6 +131,15 @@ sich danebenbenehmen|benahm sich daneben|danebenbenommen`.split('\n')) { const [
     ['Xyzqua', 'cosa', 'Xyzqua'], ['macht', 'poder', 'die Macht'], ['Fenster', 'ventana', 'das Fenster'], ['Butter', 'mantequilla', 'die Butter'], ['apfel', 'manzana', 'der Apfel']])
     eq(A.ponerArticulo(de, es).de, r, `artículo ${de}=${es}`);
   eq(A.ponerArticulo('morgen', 'mañana').duda, true, 'duda');
+  // Artículos equivocados
+  for (const [de, es, r] of [['die Hund', 'perro', 'der Hund'], ['der Hund', 'perro', null], ['das hund', 'perro', 'der Hund'], ['DER Haus', 'casa', 'das Haus'], ['der Tür', 'puerta', 'die Tür'],
+    ['die See', 'lago', 'der See'], ['die See', 'mar', null], ['der See', 'mar', 'die See'], ['das Band', 'grupo', 'die Band'], ['der Leiter', 'escalera', 'die Leiter'], ['das Tisch', 'mesa', 'der Tisch'],
+    ['das Joghurt', 'yogur', null], ['der Joghurt', 'yogur', null], ['der Laptop', 'portátil', null], ['das Laptop', 'portátil', null], ['der Virus', 'virus', null], ['die Virus', 'virus', 'das Virus'],
+    ['die Lehrer', 'profesores', null], ['die Lehrer', 'profesor', 'der Lehrer'], ['die Mädchen', 'niñas', null], ['die Mädchen', 'niña', 'das Mädchen'], ['die Fenster', 'las ventanas', null],
+    ['die Bus', 'autobús', 'der Bus'], ['der Brille', 'gafas', 'die Brille'], ['der Kinder', 'niños', 'die Kinder'], ['der Angestellte', 'empleado', null], ['die Angestellte', 'empleado', 'der Angestellte'],
+    ['der Deutsche', 'alemana', 'die Deutsche'], ['das Halle', 'vestíbulo', 'die Halle'], ['das Lieblingsfarbe', 'color favorito', 'die Lieblingsfarbe'], ['die Essen', 'comida', 'das Essen'], ['das Essen', 'comer', null],
+    ['der Xyzqua', 'cosa', null], ['gehen', 'ir', null], ['das rote Auto', 'coche rojo', null], ['der Auto, der Wagen', 'coche', 'das Auto, der Wagen'], ['die Hunde', 'perros', null], ['Hund', 'perro', null], ['die Schweiz', 'Suiza', null]])
+    eq(A.revisarArticulo(de, es)?.sugerencias[0] ?? null, r, `corregir ${de}=${es}`);
   // Verbos mal escritos
   const s1 = (de, es) => { const r = A.revisarVerbo(de, es); return r && (r.sugerencias[0] ?? '(nada)'); };
   for (const [de, es, r] of [['gehen', 'ir', null], ['gehhen', 'ir', 'gehen'], ['gehn', 'ir', 'gehen'], ['machn', 'hacer', 'machen'], ['schriben', 'escribir', 'schreiben'],

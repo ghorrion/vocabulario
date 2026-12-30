@@ -1,6 +1,6 @@
 import { abrir, validarCopia } from './db.js';
 import { TANDA, buscarAlemana, corregir, crearTanda, fusionar, porcentaje, variantes } from './logic.js';
-import { formasDePalabra, formasVerbo } from './verbs.js';
+import { formasDePalabra, formasVerbo, pareceVerbo } from './verbs.js';
 
 const $ = id => document.getElementById(id);
 // Crea un elemento; el texto siempre entra como texto, nunca como HTML.
@@ -68,24 +68,28 @@ $('f-nueva').onsubmit = ev => {
   avisar('n-aviso', '');
   enExclusiva('n-aviso', async () => {
     const dic = await diccionario;
-    const revision = dic?.revisarVerbo(de, es);
-    if (revision) return proponerVerbo(revision, de, es);
+    const verbo = dic?.revisarVerbo(de, es);
+    if (verbo) return proponer(`No encuentro el verbo «${verbo.mal}».` +
+      (verbo.sugerencias.length ? ' ¿Querías decir…?' : ' Revisa si está bien escrito.'), verbo.sugerencias, de, es);
+    const art = dic?.revisarArticulo(de, es);
+    if (art) return proponer(`Creo que el artículo de «${art.nombre}» (${es}) es «${art.bien}», no «${art.mal}».`, art.sugerencias, de, es);
     await guardarNueva(de, es, dic);
   });
 };
 
-function proponerVerbo({ mal, sugerencias }, de, es) {
+// Enseña las correcciones; no se guarda nada hasta que se pulsa un botón.
+function proponer(mensaje, sugerencias, de, es) {
   const guardar = texto => () => enExclusiva('n-aviso', async () => guardarNueva(texto, es, await diccionario));
-  $('n-verbo').replaceChildren(
-    el('p', { textContent: `No encuentro el verbo «${mal}».` + (sugerencias.length ? ' ¿Querías decir…?' : ' Revisa si está bien escrito.') }),
+  $('n-propuesta').replaceChildren(
+    el('p', { textContent: mensaje }),
     el('div', { className: 'opciones' },
       ...sugerencias.map(s => el('button', { type: 'button', className: 'principal', textContent: `Cambiar a «${s}»`, onclick: guardar(s) })),
       el('button', { type: 'button', textContent: `Dejar «${de}»`, onclick: guardar(de) })));
-  $('n-verbo').hidden = false;
+  $('n-propuesta').hidden = false;
   $('n-boton').hidden = true;
-  $('n-verbo').scrollIntoView({ block: 'nearest' });
+  $('n-propuesta').scrollIntoView({ block: 'nearest' });
 }
-function cerrarPropuesta() { $('n-verbo').hidden = true; $('n-boton').hidden = false; }
+function cerrarPropuesta() { $('n-propuesta').hidden = true; $('n-boton').hidden = false; }
 $('n-de').addEventListener('input', cerrarPropuesta);
 $('n-es').addEventListener('input', cerrarPropuesta);
 $('volver-de').addEventListener('click', cerrarPropuesta);
@@ -94,7 +98,12 @@ async function guardarNueva(escrito, es, dic) {
   const info = dic ? dic.ponerArticulo(escrito, es) : { de: escrito };
   const { de } = info;
   // Si ya estaba guardada sin artículo, se completa en lugar de duplicarla.
-  const sinArticulo = de !== escrito && buscarAlemana(escrito, palabras);
+  const pelada = variantes(de).length === 1 && de.replace(/^(der|die|das)\s+/i, '');
+  const candidata = pelada && pelada !== de && buscarAlemana(pelada, palabras);
+  // "essen" (comer) y "das Essen" (comida) son palabras distintas.
+  const sinArticulo = candidata && !pareceVerbo(candidata.de, candidata.es) &&
+    (/^[A-ZÄÖÜ]/.test(candidata.de) || variantes(fusionar(candidata.es, es)).length < variantes(candidata.es).length + variantes(es).length)
+    ? candidata : undefined;
   const previa = buscarAlemana(de, palabras) || sinArticulo;
   const p = previa ? { ...previa, es: fusionar(previa.es, es), de: previa === sinArticulo ? de : previa.de }
     : { de, es, aciertos: 0, intentos: 0, creada: Date.now() };

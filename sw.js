@@ -1,5 +1,5 @@
 // Guarda la app para usarla sin conexión. Al cambiar cualquier archivo, sube VERSION.
-const VERSION = 'vocabulario-v2';
+const VERSION = 'vocabulario-v3';
 const ARCHIVOS = ['./', 'index.html', 'styles.css', 'app.js', 'logic.js', 'verbs.js', 'db.js',
   'articulos.js', 'lexico.js', 'conjugaciones.js',
   'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];

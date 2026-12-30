@@ -1,5 +1,5 @@
 // Artículo de los sustantivos y corrección de verbos mal escritos, sin conexión.
-import { SUSTANTIVOS, AMBIGUOS, FUNCION, VERBOS } from './lexico.js';
+import { SUSTANTIVOS, AMBIGUOS, FUNCION, ADJETIVADOS, VERBOS } from './lexico.js';
 import { esVerboConocido, esInfinitivoEspanol, plano } from './verbs.js';
 import { variantes, normalizar } from './logic.js';
 
@@ -10,6 +10,7 @@ const porPlano = new Map();  // 'hund' -> 'Hund'
 for (const g in SUSTANTIVOS) for (const w of SUSTANTIVOS[g].split(' ')) generos.set(w, g);
 for (const w of generos.keys()) { const k = plano(w.toLowerCase()); if (!porPlano.has(k)) porPlano.set(k, w); }
 const ambiguos = new Set(AMBIGUOS.split(' ')), funcion = new Set(FUNCION.split(' '));
+const adjetivados = new Set(ADJETIVADOS.split(' '));
 const verbos = VERBOS.split(' '), verbosPlanos = new Set(verbos.map(plano));
 
 // Palabras con varios géneros: el artículo depende del significado.
@@ -90,24 +91,28 @@ Sinn m:sentido`.trim().split('\n').map(l => {
   return [w, gs.map(g => { const [k, r] = g.split(':'); return [k, r.split(',')]; })];
 }));
 
+// { g: género, validos: los que no se deben corregir }
 function elegirGenero(nombre, es) {
   const palabras = variantes(es).flatMap(v => normalizar(v, 'es').replace(/ñ/g, 'n').split(' '));
   const reglas = POR_SIGNIFICADO[nombre];
   if (reglas) {
     // Gana la primera traducción que encaje con algún significado.
     for (const p of palabras) for (const [g, raices] of reglas) {
-      if (raices.some(r => r.length < 4 ? p === r || p === r + 's' : p.startsWith(r))) return g;
+      if (raices.some(r => r.length < 4 ? p === r || p === r + 's' : p.startsWith(r))) {
+        return { g, validos: reglas.length === 1 ? g + generos.get(nombre).split('/')[0] : g };
+      }
     }
-    return reglas[0][0];
+    return { g: reglas[0][0], validos: generos.get(nombre) + reglas.map(r => r[0]).join('') };
   }
   const g = generos.get(nombre);
-  // Adjetivos sustantivados (Angestellte, Deutsche): según el género de la traducción.
-  if (nombre.endsWith('e') && generos.has(nombre + 'r')) {
+  // Adjetivos usados como nombre (Angestellte, Deutsche): según el género de la traducción.
+  if (adjetivados.has(nombre)) {
     const p = palabras.find(x => !/^(el|la|un|una)$/.test(x)) || '';
-    if (/o$/.test(p)) return 'm';
-    if (/as?$/.test(p)) return 'f';
+    if (/o$/.test(p)) return { g: 'm', validos: 'mn' };
+    if (/a$/.test(p)) return { g: 'f', validos: 'fn' };
+    return { g: g[0], validos: 'mfnp' };
   }
-  return g[0];
+  return { g: g[0], validos: g.split('/')[0] };
 }
 
 const TERMINACIONES = [[/(ung|heit|keit|schaft|tät|ion)$/, 'f'], [/(chen|lein)$/, 'n'], [/ismus$/, 'm']];
@@ -127,7 +132,8 @@ function analizar(v, es) {
       if (funcion.has(min)) return null;
       if (ambiguos.has(min)) return { nombre, articulo: null, duda: true };
     }
-    return { nombre, articulo: ART[elegirGenero(nombre, es)] };
+    const { g, validos } = elegirGenero(nombre, es);
+    return { nombre, articulo: ART[g], validos: [...validos].map(x => ART[x]) };
   }
   if (!enMayuscula && !conArticuloEs && !/(ung|heit|keit|schaft|tät|ismus)$/.test(min)) return null;
   const n = mayuscula(v);
@@ -146,6 +152,29 @@ export function ponerArticulo(de, es) {
   const vs = variantes(de), rs = vs.map(v => analizar(v, es));
   const texto = vs.map((v, i) => rs[i]?.articulo ? `${rs[i].articulo} ${rs[i].nombre}` : v).join(', ');
   return vs.length === 1 && rs[0] ? { de: texto, ...rs[0] } : { de: texto };
+}
+
+// Artículo escrito que no cuadra: { mal, bien, nombre, sugerencias } o null si no hay nada que objetar.
+export function revisarArticulo(de, es) {
+  const vs = variantes(de);
+  for (let i = 0; i < vs.length; i++) {
+    const m = /^(der|die|das)\s+(\S+)$/i.exec(vs[i]);
+    if (!m) continue;
+    const mal = m[1].toLowerCase(), r = analizar(mayuscula(m[2]), es);
+    if (!r?.articulo || (r.validos || [r.articulo]).includes(mal)) continue;
+    // "die Lehrer" = profesores: plural igual que el singular, o que no está en el diccionario.
+    if (mal === 'die' && variantes(es).some(v => esPlural(v))) continue;
+    const bien = `${r.articulo} ${r.nombre}`;
+    return { mal, bien: r.articulo, nombre: r.nombre, sugerencias: [vs.map((v, j) => j === i ? bien : v).join(', ')] };
+  }
+  return null;
+}
+const SINGULAR_EN_S = /^(lunes|martes|miercoles|jueves|viernes|crisis|virus|autobus|bus|paraguas|pais|mes|ingles|frances|portugues|holandes|irlandes|japones|interes|tos|gas|dos|tres|seis|dios|analisis|dosis|tesis|oasis|atlas|cactus|compas|estres|reves|cumpleanos|sacacorchos|abrelatas|lavavajillas|rascacielos|paracaidas|parabrisas|parachoques|microondas|limpiaparabrisas|cascanueces|lavaplatos|salvavidas|chasis|bis|res|marques|cortes|arnes|as|jueces|gafas|tijeras|pantalones|vacaciones|alicates|tenazas)$/;
+function esPlural(v) {
+  const p = normalizar(v, 'es').replace(/ñ/g, 'n').split(' ');
+  if (/^(los|las|unos|unas)$/.test(p[0])) return true;
+  if (/^(el|la|un|una)$/.test(p[0])) return false;
+  return p[0].endsWith('s') && !SINGULAR_EN_S.test(p[0]);
 }
 
 // Distancia de edición con transposiciones; confundir ä/a, ö/o, ü/u o ß/s cuesta la mitad,
