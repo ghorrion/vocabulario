@@ -39,7 +39,16 @@ form > .principal { width: 100%; margin-top: 12px; }
 .eco { display: flex; justify-content: space-between; align-items: center; overflow-wrap: anywhere; }
 .lista { list-style: none; margin: 10px 0 0; padding: 0; background: var(--sup); border-radius: 14px; overflow: hidden; }
 .lista li + li { border-top: 1px solid var(--linea); }
-.lista li > button, .lista .dato { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; background: none; border-radius: 0; color: inherit; text-align: left; }
+.lista .palabra, .lista .dato { display: flex; width: 100%; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 16px; background: none; border-radius: 0; color: inherit; text-align: left; }
+.lista li { display: flex; }
+.lista .palabra { flex: 1; min-width: 0; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.lista .eliminar { flex: none; width: var(--ancho, 0px); padding: 0; overflow: hidden; border-radius: 0; background: #c62828; color: #fff; font-weight: 600; visibility: hidden; transition: width .2s, visibility .2s; }
+.lista .eliminar span { display: block; width: 92px; }
+.lista :is(.abierta, .moviendo) .eliminar { visibility: visible; }
+.lista .abierta .der { display: none; }
+.lista .palabra span:first-child { hyphens: auto; -webkit-hyphens: auto; }
+.lista .moviendo .eliminar { transition: none; }
+@media (prefers-reduced-motion: reduce) { .lista .eliminar { transition: none; } }
 .lista span { min-width: 0; overflow-wrap: anywhere; }
 .lista small { display: block; color: var(--tinta2); font-size: 15px; }
 .lista .der { flex: none; color: var(--tinta2); font-size: 15px; font-variant-numeric: tabular-nums; }

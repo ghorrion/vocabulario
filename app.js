@@ -143,19 +143,79 @@ function pintarArticulos(id, { nombre, articulo, duda }) {
 }
 
 function pintarLista() {
+  abierta = null;
   const q = $('buscar').value.trim().toLowerCase();
   const vistas = palabras.filter(p => !q || (p.de + ' ' + p.es).toLowerCase().includes(q)).sort((a, b) => b.id - a.id);
   $('cuenta').textContent = palabras.length || '';
   $('buscar').hidden = !palabras.length;
   $('lista').replaceChildren(...vistas.map(p => {
-    const b = el('button', { type: 'button', onclick: () => editar(p) },
-      el('span', {}, p.de, el('small', { textContent: p.es })),
+    const b = el('button', { type: 'button', className: 'palabra', onclick: () => editar(p) },
+      el('span', { lang: 'de' }, p.de, el('small', { textContent: p.es, lang: 'es' })),
       el('span', { className: 'der', textContent: `${p.aciertos}/${p.intentos}`, title: 'aciertos/intentos' }));
-    return el('li', {}, b);
+    const li = el('li', {}, b, el('button', { type: 'button', className: 'eliminar', ariaLabel: `Eliminar ${p.de}`,
+      onclick: () => enExclusiva('n-aviso', () => borrar(p.id)) }, el('span', { textContent: 'Eliminar' })));
+    deslizable(li, b);
+    return li;
   }));
   if (!vistas.length) $('lista').append(el('li', { className: 'vacio', textContent: q ? 'Ninguna coincide.' : 'Aún no hay palabras.' }));
 }
 $('buscar').oninput = pintarLista;
+
+async function borrar(id) {
+  await db.borrarPalabra(id);
+  palabras = palabras.filter(x => x.id !== id);
+  $('n-articulo').hidden = true;
+  pintarLista();
+}
+
+// Deslizar hacia la izquierda descubre "Eliminar". El botón crece desde la derecha
+// y la palabra se queda en su sitio, siempre a la vista.
+const ANCHO_ELIMINAR = 92;
+let abierta = null; // fila con el botón a la vista
+function abrirFila(li, abrir) {
+  if (abrir && abierta && abierta !== li) abrirFila(abierta, false);
+  li.style.setProperty('--ancho', (abrir ? ANCHO_ELIMINAR : 0) + 'px');
+  li.classList.toggle('abierta', abrir);
+  if (abrir) abierta = li; else if (abierta === li) abierta = null;
+}
+function deslizable(li, fila) {
+  let x0, y0, inicial, moviendo = false, ignorarClic = false;
+  fila.addEventListener('pointerdown', ev => {
+    if (!ev.isPrimary || ev.button) return;
+    x0 = ev.clientX; y0 = ev.clientY; moviendo = ignorarClic = false;
+    inicial = li === abierta ? ANCHO_ELIMINAR : 0;
+  });
+  fila.addEventListener('pointermove', ev => {
+    if (x0 === undefined) return;
+    const dx = ev.clientX - x0;
+    if (!moviendo) {
+      if (Math.abs(dx) < 8 || Math.abs(dx) < Math.abs(ev.clientY - y0)) return;
+      moviendo = true;
+      fila.setPointerCapture(ev.pointerId);
+      li.classList.add('moviendo');
+    }
+    li.style.setProperty('--ancho', Math.max(0, Math.min(ANCHO_ELIMINAR, inicial - dx)) + 'px');
+  });
+  const soltar = ev => {
+    if (x0 === undefined) return;
+    if (moviendo) {
+      const ancho = inicial - (ev.clientX - x0);
+      li.classList.remove('moviendo');
+      ignorarClic = true;
+      abrirFila(li, ev.type === 'pointercancel' ? !!inicial : ancho > ANCHO_ELIMINAR / 2);
+    }
+    x0 = undefined; moviendo = false;
+  };
+  fila.addEventListener('pointerup', soltar);
+  fila.addEventListener('pointercancel', soltar);
+  // Un toque sobre cualquier fila cierra la abierta en vez de editar.
+  fila.addEventListener('click', ev => {
+    if (!ignorarClic && !abierta) return;
+    if (!ignorarClic) abrirFila(abierta, false);
+    ignorarClic = false;
+    ev.stopImmediatePropagation();
+  }, true);
+}
 
 /* ---------- Editor ---------- */
 let editada;
@@ -194,10 +254,8 @@ $('f-editar').onsubmit = ev => {
 $('e-borrar').onclick = () => {
   if (!confirm(`¿Borrar "${editada.de}"?`)) return;
   enExclusiva('e-aviso', async () => {
-    await db.borrarPalabra(editada.id);
-    palabras = palabras.filter(x => x.id !== editada.id);
+    await borrar(editada.id);
     $('editor').close();
-    pintarLista();
   });
 };
 
