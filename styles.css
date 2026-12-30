@@ -31,6 +31,11 @@ form > .principal { width: 100%; margin-top: 12px; }
 .nota, .aviso { font-size: 15px; color: var(--tinta2); margin-top: 8px; }
 .aviso:empty { display: none; }
 .aviso.mal { color: var(--mal); }
+.opciones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.opciones button { flex: 1 1 auto; padding: 0 12px; }
+.opciones [aria-pressed=true] { background: var(--boton); color: #fff; font-weight: 600; }
+#n-verbo { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--linea); overflow-wrap: anywhere; }
+#n-verbo .opciones { flex-direction: column; }
 .eco { display: flex; justify-content: space-between; align-items: center; overflow-wrap: anywhere; }
 .lista { list-style: none; margin: 10px 0 0; padding: 0; background: var(--sup); border-radius: 14px; overflow: hidden; }
 .lista li + li { border-top: 1px solid var(--linea); }

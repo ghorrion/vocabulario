@@ -54,26 +54,84 @@ function paso(n) {
 }
 $('volver-de').onclick = () => paso(1);
 
+// Diccionario (1,3 MB): se carga aparte para no retrasar el arranque.
+const diccionario = import('./articulos.js').catch(e => (console.error(e), null));
+
 $('f-nueva').onsubmit = ev => {
   ev.preventDefault();
   if (ocupado) return;
   const de = limpio($('n-de').value);
   if (!variantes(de).length) return avisar('n-aviso', 'Escribe la palabra en alemán.', true);
-  if ($('paso-es').hidden) { avisar('n-aviso', ''); return paso(2); }
+  if ($('paso-es').hidden) { avisar('n-aviso', ''); $('n-articulo').hidden = true; return paso(2); }
   const es = limpio($('n-es').value);
   if (!variantes(es).length) return avisar('n-aviso', 'Escribe la traducción.', true);
+  avisar('n-aviso', '');
   enExclusiva('n-aviso', async () => {
-    const previa = buscarAlemana(de, palabras);
-    const p = previa ? { ...previa, es: fusionar(previa.es, es) }
-      : { de, es, aciertos: 0, intentos: 0, creada: Date.now() };
-    p.id = await db.guardarPalabra(p);
-    palabras = previa ? palabras.map(x => x.id === p.id ? p : x) : [...palabras, p];
-    avisar('n-aviso', previa ? `Ya estaba. Ahora: ${p.de} = ${p.es}` : `Guardada: ${p.de} = ${p.es}`);
-    $('n-de').value = $('n-es').value = '';
-    paso(1);
-    pintarLista();
+    const dic = await diccionario;
+    const revision = dic?.revisarVerbo(de, es);
+    if (revision) return proponerVerbo(revision, de, es);
+    await guardarNueva(de, es, dic);
   });
 };
+
+function proponerVerbo({ mal, sugerencias }, de, es) {
+  const guardar = texto => () => enExclusiva('n-aviso', async () => guardarNueva(texto, es, await diccionario));
+  $('n-verbo').replaceChildren(
+    el('p', { textContent: `No encuentro el verbo «${mal}».` + (sugerencias.length ? ' ¿Querías decir…?' : ' Revisa si está bien escrito.') }),
+    el('div', { className: 'opciones' },
+      ...sugerencias.map(s => el('button', { type: 'button', className: 'principal', textContent: `Cambiar a «${s}»`, onclick: guardar(s) })),
+      el('button', { type: 'button', textContent: `Dejar «${de}»`, onclick: guardar(de) })));
+  $('n-verbo').hidden = false;
+  $('n-boton').hidden = true;
+  $('n-verbo').scrollIntoView({ block: 'nearest' });
+}
+function cerrarPropuesta() { $('n-verbo').hidden = true; $('n-boton').hidden = false; }
+$('n-de').addEventListener('input', cerrarPropuesta);
+$('n-es').addEventListener('input', cerrarPropuesta);
+$('volver-de').addEventListener('click', cerrarPropuesta);
+
+async function guardarNueva(escrito, es, dic) {
+  const info = dic ? dic.ponerArticulo(escrito, es) : { de: escrito };
+  const { de } = info;
+  // Si ya estaba guardada sin artículo, se completa en lugar de duplicarla.
+  const sinArticulo = de !== escrito && buscarAlemana(escrito, palabras);
+  const previa = buscarAlemana(de, palabras) || sinArticulo;
+  const p = previa ? { ...previa, es: fusionar(previa.es, es), de: previa === sinArticulo ? de : previa.de }
+    : { de, es, aciertos: 0, intentos: 0, creada: Date.now() };
+  p.id = await db.guardarPalabra(p);
+  palabras = previa ? palabras.map(x => x.id === p.id ? p : x) : [...palabras, p];
+  avisar('n-aviso', previa ? `Ya estaba. Ahora: ${p.de} = ${p.es}` : `Guardada: ${p.de} = ${p.es}`);
+  $('n-de').value = $('n-es').value = '';
+  cerrarPropuesta();
+  paso(1);
+  pintarLista();
+  $('n-articulo').hidden = !info.nombre || variantes(p.de).length > 1;
+  if (info.nombre) pintarArticulos(p.id, info);
+}
+
+// Botones para cambiar el artículo de la palabra recién guardada.
+function pintarArticulos(id, { nombre, articulo, duda }) {
+  const elegir = art => () => enExclusiva('n-aviso', async () => {
+    const actual = palabras.find(x => x.id === id);
+    if (!actual) return void ($('n-articulo').hidden = true);
+    const de = art ? `${art} ${nombre}` : nombre;
+    const otra = buscarAlemana(de, palabras, id);
+    if (otra) return avisar('n-aviso', `Ya existe: ${otra.de} = ${otra.es}`, true);
+    const p = { ...actual, de };
+    await db.guardarPalabra(p);
+    palabras = palabras.map(x => x.id === id ? p : x);
+    avisar('n-aviso', `Guardada: ${p.de} = ${p.es}`);
+    pintarLista();
+    pintarArticulos(id, { nombre, articulo: art });
+  });
+  $('n-articulo').replaceChildren(
+    el('p', { className: 'nota', textContent: duda ? 'Si es un sustantivo, elige su artículo:' : 'Artículo:' }),
+    el('div', { className: 'opciones' }, ...['der', 'die', 'das', ''].map(art => {
+      const b = el('button', { type: 'button', textContent: art || 'Sin artículo', onclick: elegir(art) });
+      b.setAttribute('aria-pressed', !duda && (articulo || '') === art);
+      return b;
+    })));
+}
 
 function pintarLista() {
   const q = $('buscar').value.trim().toLowerCase();

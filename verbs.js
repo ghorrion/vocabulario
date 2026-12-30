@@ -1,5 +1,7 @@
 // Pasado (Präteritum, 3.ª persona) y participio de los verbos alemanes, sin conexión.
 
+import { CONJUGACIONES } from './conjugaciones.js';
+
 // infinitivo pasado participio
 const TABLA = `
 backen backte gebacken
@@ -207,12 +209,17 @@ const IEREN_CON_PREFIJO = new Set(('probieren kopieren sortieren markieren radie
   'montieren telefonieren trainieren studieren kassieren quartieren transportieren diskutieren ' +
   'spazieren schmieren zieren').split(' '));
 
-const plano = s => s.replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss');
+export const plano = s => s.replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss');
 const IRREGULARES = new Map();
 for (const linea of TABLA.trim().split('\n')) {
   const [inf, past, part] = linea.split(' ');
   IRREGULARES.set(plano(inf), { past, part });
 }
+const EXCEPCIONES = new Map(CONJUGACIONES.trim().split('\n').map(l => {
+  const [v, past, part] = l.split('|');
+  const [forma, ...prefijo] = past.split(' ');
+  return [plano(v), { past: forma, prefijo: prefijo.join(' '), part }];
+}));
 const irregular = v => IRREGULARES.get(plano(v));
 
 // ¿Lo que queda tras quitar el prefijo puede ser un verbo? (evita be|ten, hin|dern, ein|igen)
@@ -263,7 +270,7 @@ export function formasVerbo(aleman) {
   if (!/n$/.test(verbo)) return null;
   const sich = palabras.some(p => p.toLowerCase() === 'sich') ? 'sich' : '';
   const extra = palabras.filter(p => p.toLowerCase() !== 'sich').join(' ');
-  const c = conjugar(verbo);
+  const c = EXCEPCIONES.get(plano(verbo)) || conjugar(verbo);
   const unir = (...x) => x.filter(Boolean).join(' ');
   return { past: unir(c.past, sich, extra, c.prefijo), part: unir(extra, c.part) };
 }
@@ -272,10 +279,20 @@ const NO_INFINITIVOS = new Set(('ayer anteayer mujer mar bar par lugar hogar mil
   'popular regular azucar taller primer tercer alfiler celular solar escolar cualquier lider ejemplar ' +
   'pilar collar dolar altar caracter cancer cadaver poster').split(' '));
 
+// ¿Está en la tabla, o es un prefijo + un verbo conocido (según `conocido`)?
+export function esVerboConocido(v, conocido = x => !!irregular(x)) {
+  return conocido(v) || !!irregular(v) || EXCEPCIONES.has(plano(v)) ||
+    PREFIJOS.some(p => v.startsWith(p) && v.length - p.length >= 5 && conocido(v.slice(p.length)));
+}
+
 export function pareceVerbo(aleman, espanol) {
   const de = aleman.replace(/\([^)]*\)/g, ' ').trim().toLowerCase();
   if (/^(der|die|das|ein|eine)\s/.test(de)) return false;
   if (!/(en|eln|ern|ein|tun)$/.test(de.split(/[,;]/)[0].trim())) return false;
+  return esInfinitivoEspanol(espanol);
+}
+
+export function esInfinitivoEspanol(espanol) {
   return espanol.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
     .replace(/\([^)]*\)/g, ' ').split(/[,;]/)
     .some(v => {

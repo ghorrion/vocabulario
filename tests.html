@@ -2,6 +2,7 @@
 <script type="module">
 import * as L from './logic.js';
 import * as V from './verbs.js';
+import * as A from './articulos.js';
 import { abrir, validarCopia } from './db.js';
 let n = 0; const fallos = [];
 const eq = (a, b, m) => { n++; if (JSON.stringify(a) !== JSON.stringify(b)) fallos.push(`${m}: ${JSON.stringify(a)} ≠ ${JSON.stringify(b)}`); };
@@ -110,6 +111,33 @@ leidtun|tat leid|leidgetan`.split('\n')) {
   eq(V.formasDePalabra({ de: 'offen', es: 'abierto' }), null, 'no verbo');
   eq(V.formasDePalabra({ de: 'gehen', es: 'ir', verbo: 'no' }), null, 'forzado no');
   eq(V.formasDePalabra({ de: 'gehen', es: 'ir', pasado: 'X' }), { past: 'X', part: 'gegangen' }, 'a mano');
+  // Conjugaciones de la base de datos
+  for (const l of `schelten|schalt|gescholten
+bevorzugen|bevorzugte|bevorzugt
+wiederherstellen|stellte wieder her|wiederhergestellt
+knien|kniete|gekniet
+schaffen|schaffte|geschafft
+sich danebenbenehmen|benahm sich daneben|danebenbenommen`.split('\n')) { const [v, past, part] = l.split('|'); eq(V.formasVerbo(v), { past, part }, v); }
+  // Artículos
+  for (const [de, es, r] of [['Hund', 'perro', 'der Hund'], ['hund', 'perro', 'der Hund'], ['Strasse', 'calle', 'die Strasse'], ['straße', 'calle', 'die Straße'], ['Medien', 'medios', 'die Medien'], ['Schlafen', 'el dormir', 'das Schlafen'], ['frau', 'mujer', 'die Frau'],
+    ['See', 'lago', 'der See'], ['See', 'mar', 'die See'], ['Leiter', 'escalera', 'die Leiter'], ['leiter', 'el jefe', 'der Leiter'], ['Band', 'volumen', 'der Band'],
+    ['Band', 'grupo de música', 'die Band'], ['Steuer', 'volante', 'das Steuer'], ['Teil', 'parte', 'der Teil'], ['Schild', 'señal', 'das Schild'], ['Alter', 'edad', 'das Alter'],
+    ['kinder', 'niños', 'die Kinder'], ['Eltern', 'padres', 'die Eltern'], ['Angestellte', 'empleado', 'der Angestellte'], ['Angestellte', 'empleada', 'die Angestellte'],
+    ['Essen', 'comida', 'das Essen'], ['essen', 'comida', 'das Essen'], ['essen', 'comer', 'essen'], ['leben', 'vida', 'das Leben'], ['leben', 'vivir', 'leben'],
+    ['gut', 'bueno', 'gut'], ['rot', 'rojo', 'rot'], ['oder', 'o', 'oder'], ['morgen', 'mañana', 'morgen'], ['morgen', 'la mañana', 'der Morgen'], ['Morgen', 'mañana', 'der Morgen'],
+    ['Deutschland', 'Alemania', 'Deutschland'], ['Schweiz', 'Suiza', 'die Schweiz'], ['Lieblingsnachspeise', 'postre favorito', 'die Lieblingsnachspeise'],
+    ['der Hund', 'perro', 'der Hund'], ['guten Tag', 'buenos días', 'guten Tag'], ['Auto, Wagen', 'coche', 'das Auto, der Wagen'], ['gehen', 'ir', 'gehen'], ['schnell', 'rápido', 'schnell'],
+    ['tisch', 'mesa', 'der Tisch'], ['Mädchen', 'niña', 'das Mädchen'], ['zeitung', 'periódico', 'die Zeitung'], ['liebe', 'amor', 'die Liebe'], ['haus', 'casa', 'das Haus'],
+    ['Xyzqua', 'cosa', 'Xyzqua'], ['macht', 'poder', 'die Macht'], ['Fenster', 'ventana', 'das Fenster'], ['Butter', 'mantequilla', 'die Butter'], ['apfel', 'manzana', 'der Apfel']])
+    eq(A.ponerArticulo(de, es).de, r, `artículo ${de}=${es}`);
+  eq(A.ponerArticulo('morgen', 'mañana').duda, true, 'duda');
+  // Verbos mal escritos
+  const s1 = (de, es) => { const r = A.revisarVerbo(de, es); return r && (r.sugerencias[0] ?? '(nada)'); };
+  for (const [de, es, r] of [['gehen', 'ir', null], ['gehhen', 'ir', 'gehen'], ['gehn', 'ir', 'gehen'], ['machn', 'hacer', 'machen'], ['schriben', 'escribir', 'schreiben'],
+    ['konnen', 'poder', 'können'], ['koennen', 'poder', null], ['schliessen', 'cerrar', null], ['lehrnen', 'aprender', 'lernen'], ['arbieten', 'trabajar', 'arbeiten'], ['aufstehn', 'levantarse', 'aufstehen'],
+    ['ferstehen', 'entender', 'verstehen'], ['sich washen', 'lavarse', 'sich waschen'], ['wissen', 'saber', null], ['spazieren gehen', 'pasear', null], ['Pflicht', 'deber', null],
+    ['macht', 'poder', null], ['zurückfahren', 'volver', null], ['xqwzyxkjn', 'hacer', '(nada)'], ['Hund', 'perro', null], ['Hnud', 'perro', null], ['das Essen', 'comer', null]])
+    eq(s1(de, es), r, `verbo ${de}`);
   // Base de datos
   const N = 'vocabulario-pruebas';
   await new Promise(r => { const q = indexedDB.deleteDatabase(N); q.onsuccess = q.onerror = r; });
