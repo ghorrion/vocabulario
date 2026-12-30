@@ -30,6 +30,14 @@ try {
   eq(L.corregir('der wagen', sin[0], 'es', sin), true, 'sinónimo');
   eq(L.fusionar('coche', 'Coche, auto'), 'coche, auto', 'fusionar');
   eq(L.buscarAlemana('DAS auto', sin)?.id, 1, 'duplicada');
+  // Voz
+  for (const [t, de, es, s, r] of [['Perro.', 'der Hund', 'perro', 'de', 'bien'], ['el perro', 'der Hund', 'perro', 'de', 'bien'], ['es un perro', 'der Hund', 'perro', 'de', 'bien'],
+    ['perro', 'der Hund', 'el perro', 'de', 'bien'], ['gato', 'der Hund', 'perro', 'de', 'mal'], [[], 'der Hund', 'perro', 'de', 'nada'], ['Der Hund', 'der Hund', 'perro', 'es', 'bien'],
+    ['Hund', 'der Hund', 'perro', 'es', 'articulo'], ['die Hund', 'der Hund', 'perro', 'es', 'articulo'], ['Katze', 'der Hund', 'perro', 'es', 'mal'], [['da Hunt', 'der Hund'], 'der Hund', 'perro', 'es', 'bien'],
+    ['der Haupt Bahnhof', 'der Hauptbahnhof', 'estación central', 'es', 'bien'], ['3', 'drei', 'tres', 'es', 'bien'], ['3', 'drei', 'tres', 'de', 'bien'], ['schon', 'schön', 'bonito', 'es', 'mal'],
+    ['repite', 'der Hund', 'perro', 'de', 'repite'], ['noch mal', 'der Hund', 'perro', 'es', 'repite'], ['repetir', 'wiederholen', 'repetir', 'de', 'bien'], ['coche auto', 'das Auto', 'coche, auto', 'de', 'bien'],
+    ['perrito', 'der Hund', 'perro', 'de', 'mal'], ['llegar a casa', 'ankommen', 'llegar (a casa)', 'de', 'bien']]) eq(L.juzgarVoz([].concat(t), { de, es }, s), r, `voz ${t}`);
+  for (const [t, r] of [['Sí', 'si'], ['sí, claro', 'si'], ['No.', 'no'], ['no gracias', 'no'], ['quizás', null], ['vale', 'si']]) eq(L.respuestaSiNo([t]), r, `sí/no ${t}`);
   // Sorteo
   const ps = Array.from({ length: 20 }, (_, i) => ({ id: i, aciertos: i < 10 ? 0 : 9 }));
   let pocos = 0, sentidos = 0;

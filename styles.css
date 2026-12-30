@@ -54,6 +54,13 @@ form > .principal { width: 100%; margin-top: 12px; }
 .lista .der { flex: none; color: var(--tinta2); font-size: 15px; font-variant-numeric: tabular-nums; }
 .vacio { color: var(--tinta2); padding: 16px; }
 .modo { text-align: left; color: var(--tinta); }
+.modo + .modo { margin-top: 12px; }
+#coche .tarjeta { text-align: center; }
+#coche .grande { font-size: 34px; font-weight: 700; line-height: 1.2; margin: 24px 0; overflow-wrap: anywhere; hyphens: auto; -webkit-hyphens: auto; }
+#coche .estado { font-size: 22px; min-height: 62px; }
+#coche .veredicto { font-size: 22px; }
+#coche .botones { margin-top: 20px; }
+#coche .botones button { min-height: 72px; font-size: 20px; }
 .modo span { display: block; color: var(--tinta2); font-size: 15px; }
 .fila { display: flex; justify-content: space-between; align-items: center; color: var(--tinta2); }
 progress { display: block; width: 100%; height: 6px; margin: 0 0 12px; appearance: none; -webkit-appearance: none; border: 0; background: var(--linea); border-radius: 3px; overflow: hidden; }

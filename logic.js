@@ -31,8 +31,8 @@ function claves(texto, idioma) {
 
 const comparten = (a, b) => [...a].some(k => b.has(k));
 
-// sentido: 'de' = se pregunta en alemán y se responde en español; 'es' = al revés.
-export function corregir(respuesta, palabra, sentido, todas = [palabra]) {
+// Todo lo que vale como respuesta, incluidos los sinónimos guardados en otras palabras.
+function clavesAceptadas(palabra, sentido, todas) {
   const pregunta = sentido, destino = sentido === 'de' ? 'es' : 'de';
   const aceptadas = claves(palabra[destino], destino);
   const enunciado = claves(palabra[pregunta], pregunta);
@@ -41,8 +41,51 @@ export function corregir(respuesta, palabra, sentido, todas = [palabra]) {
       for (const k of claves(otra[destino], destino)) aceptadas.add(k);
     }
   }
+  return aceptadas;
+}
+
+// sentido: 'de' = se pregunta en alemán y se responde en español; 'es' = al revés.
+export function corregir(respuesta, palabra, sentido, todas = [palabra]) {
+  const destino = sentido === 'de' ? 'es' : 'de';
+  const aceptadas = clavesAceptadas(palabra, sentido, todas);
   const dadas = variantes(respuesta).map(v => normalizar(v, destino)).filter(Boolean);
   return dadas.length > 0 && dadas.every(k => aceptadas.has(k));
+}
+
+// Respuestas habladas. El dictado escribe los números con cifras, separa compuestos y añade palabras.
+const NUMEROS = {
+  de: 'null eins zwei drei vier fünf sechs sieben acht neun zehn elf zwölf dreizehn vierzehn fünfzehn sechzehn siebzehn achtzehn neunzehn zwanzig',
+  es: 'cero uno dos tres cuatro cinco seis siete ocho nueve diez once doce trece catorce quince dieciseis diecisiete dieciocho diecinueve veinte',
+};
+const ARTICULOS_ES = new Set(['el', 'la', 'los', 'las', 'un', 'una', 'unos', 'unas']);
+function normalizarVoz(texto, idioma) {
+  const nums = NUMEROS[idioma].split(' ').map(n => normalizar(n, idioma));
+  const ps = normalizar(texto, idioma).split(/[\s,;:-]+/).filter(Boolean).map(p => /^\d+$/.test(p) && nums[+p] || p);
+  const sin = idioma === 'es' ? ps.filter(p => !ARTICULOS_ES.has(p)) : ps;
+  return (sin.length ? sin : ps).join(' ');
+}
+const contiene = (texto, clave) => clave.length > 1 && ` ${texto} `.includes(` ${clave} `) ||
+  texto.replace(/ /g, '') === clave.replace(/ /g, '');
+
+// 'bien', 'mal', 'articulo' (solo falla el artículo alemán), 'repite' (lo ha pedido) o 'nada' (silencio).
+export function juzgarVoz(textos, palabra, sentido, todas = [palabra]) {
+  const destino = sentido === 'de' ? 'es' : 'de';
+  const dichos = textos.map(t => normalizarVoz(t, destino)).filter(Boolean);
+  if (!dichos.length) return 'nada';
+  const aceptadas = [...clavesAceptadas(palabra, sentido, todas)].map(k => normalizarVoz(k, destino));
+  if (dichos.some(t => aceptadas.some(k => contiene(t, k)))) return 'bien';
+  if (dichos.some(t => /^(repite|repetir|repitelo|otra vez|nochmal|noch mal|noch einmal|wiederholen)( por favor| bitte)?$/.test(t))) return 'repite';
+  const peladas = destino === 'de' ? aceptadas.filter(k => /^(der|die|das) /.test(k)).map(k => k.slice(4)) : [];
+  return dichos.some(t => peladas.some(k => contiene(t, k))) ? 'articulo' : 'mal';
+}
+
+export function respuestaSiNo(textos) {
+  for (const t of textos) {
+    const ps = normalizar(t, 'es').split(/[\s,]+/);
+    if (ps.includes('no')) return 'no';
+    if (ps.some(p => ['si', 'claro', 'vale', 'venga', 'bueno', 'ok', 'jugar', 'otra'].includes(p))) return 'si';
+  }
+  return null;
 }
 
 export const buscarAlemana = (de, palabras, exceptoId) =>

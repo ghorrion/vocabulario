@@ -1,5 +1,6 @@
 import { abrir, validarCopia } from './db.js';
 import { TANDA, buscarAlemana, corregir, crearTanda, fusionar, porcentaje, variantes } from './logic.js';
+import { crearCoche } from './coche.js';
 import { formasDePalabra, formasVerbo, pareceVerbo } from './verbs.js';
 
 const $ = id => document.getElementById(id);
@@ -33,6 +34,7 @@ async function enExclusiva(avisoId, fn) {
 
 /* ---------- Pestañas ---------- */
 function mostrar(tab) {
+  cerrarCoche();
   for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== tab;
   for (const b of document.querySelectorAll('nav button')) {
     if (b.dataset.tab === tab) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
@@ -270,7 +272,7 @@ const preguntaActual = () => {
 
 function pintarAprender() {
   if (tanda && !palabras.length && !terminada()) { tanda = null; jugando = false; }
-  $('modos').hidden = jugando;
+  $('modos').hidden = jugando || enCoche;
   $('tanda').hidden = !jugando || terminada();
   $('resumen').hidden = !jugando || !terminada() || respondida();
   if (!jugando) {
@@ -375,6 +377,60 @@ function pintarResumen() {
     ...(fallos.length ? [el('h2', { textContent: 'Fallos' }), el('ul', { className: 'lista' }, ...fallos.map(r =>
       el('li', {}, el('div', { className: 'dato' }, el('span', {}, `${r.de} = ${r.es}`,
         el('small', { textContent: r.respuesta ? `Tu respuesta: ${r.respuesta}` : 'Sin respuesta' }))))))] : []));
+}
+
+/* ---------- Coche ---------- */
+let enCoche = false;
+const coche = crearCoche({ palabras: () => palabras, formas: formasDePalabra, pintar: pintarCoche });
+function cerrarCoche() {
+  if (!enCoche) return;
+  coche.salir();
+  enCoche = false;
+  $('coche').hidden = true;
+}
+$('modo-coche').onclick = () => {
+  if (!palabras.length) return avisar('modo-aviso', 'Primero añade alguna palabra en Introducir.', true);
+  avisar('modo-aviso', '');
+  enCoche = true;
+  $('coche').hidden = false;
+  coche.empezar(true);
+  pintarAprender();
+};
+
+const MOTIVOS = {
+  'not-allowed': 'No hay permiso para usar el micrófono, o iOS no lo permite en esta app.',
+  'service-not-allowed': 'iOS no permite reconocer la voz en esta app. Comprueba que esté activado Ajustes → General → Teclado → Dictado.',
+  'no-disponible': 'Aquí no hay reconocimiento de voz.',
+  'network': 'Para reconocer la voz hace falta conexión a internet.',
+};
+const VEREDICTOS = { bien: '✓ Correcto', mal: '✗ Incorrecto', articulo: '✗ Falla el artículo', nada: 'No te he oído' };
+function pintarCoche(estado, d) {
+  const linea = (textContent, className = 'estado') => el('p', { className, textContent });
+  const boton = (textContent, onclick, className = '') => el('button', { type: 'button', textContent, onclick, className });
+  const botones = (...bs) => el('div', { className: 'botones' }, ...bs);
+  const palabra = d.texto ? [linea(`Palabra ${d.n} de ${d.total}`, 'nota'), el('p', { className: 'grande', lang: d.idioma, textContent: d.texto })] : [];
+  const contenido = {
+    preparando: () => [linea('Preparando… Si te lo pide, permite el micrófono.')],
+    palabra: () => [...palabra, linea('🔊')],
+    escucha: () => [...palabra, linea(d.conMicro ? '🎤 Contesta ahora' : 'Contesta en voz alta…')],
+    solucion: () => [...palabra,
+      ...(d.juicio ? [linea(VEREDICTOS[d.juicio], 'veredicto ' + (d.juicio === 'bien' ? 'bien' : 'mal'))] : []),
+      el('p', {}, el('b', { textContent: d.de }), ' = ', el('b', { textContent: d.es })),
+      ...(d.formas ? [linea(`${d.formas.past} · ${d.formas.part}`, 'nota')] : []),
+      ...(d.oido ? [linea(`He entendido: ${d.oido}`, 'nota')] : [])],
+    preguntar: () => [...(d.aciertos == null ? [] : [linea(`${d.aciertos}/${d.total}`, 'nota-grande')]),
+      linea('¿Quieres jugar otra vez?', 'grande'), botones(boton('No', coche.noMas), boton('Sí', coche.otra, 'principal'))],
+    pausa: () => [linea('Juego en pausa', 'grande'), botones(boton('Continuar', coche.seguir, 'principal'))],
+    sinVoz: () => [linea('No puedo escucharte', 'grande'), linea(MOTIVOS[d.codigo] || 'El reconocimiento de voz no ha respondido.', ''),
+      linea(`Código: ${d.codigo}`, 'nota'),
+      linea('Puedes jugar sin micrófono: digo la palabra, te dejo 5 segundos para contestar y digo la solución.', 'nota'),
+      botones(boton('Reintentar', () => coche.empezar(true)), boton('Sin micrófono', () => coche.empezar(false), 'principal'))],
+    fin: () => [linea('Hasta luego', 'grande'), linea('El juego ha terminado. Ya puedes cerrar la app.', '')],
+  }[estado]();
+  $('coche').replaceChildren(
+    el('div', { className: 'fila' }, el('span', { textContent: 'Coche' }),
+      boton(estado === 'fin' ? 'Volver' : 'Salir', () => { cerrarCoche(); pintarAprender(); }, 'enlace')),
+    el('div', { className: 'tarjeta' }, ...contenido));
 }
 
 /* ---------- Estadísticas ---------- */
