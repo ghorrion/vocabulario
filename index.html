@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Vocabulario</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Vocabulario">
+<meta name="theme-color" content="#f9f9f9" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0b0b0b" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<main>
+  <section id="introducir">
+    <h1>Introducir</h1>
+    <form id="f-nueva" class="tarjeta" autocomplete="off">
+      <div id="paso-de">
+        <label for="n-de">Palabra en alemán</label>
+        <input id="n-de" lang="de" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="next" placeholder="der Hund">
+      </div>
+      <div id="paso-es" hidden>
+        <p class="eco"><b id="eco-de"></b> <button type="button" class="enlace" id="volver-de">Cambiar</button></p>
+        <label for="n-es">Traducción al español</label>
+        <input id="n-es" lang="es" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false" enterkeyhint="done" placeholder="perro">
+        <p class="nota">Si hay varias, sepáralas con comas.</p>
+      </div>
+      <button class="principal" id="n-boton">Siguiente</button>
+      <p class="aviso" id="n-aviso" role="status"></p>
+    </form>
+    <h2>Mis palabras <span id="cuenta"></span></h2>
+    <input id="buscar" type="search" placeholder="Buscar" aria-label="Buscar palabra" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false">
+    <ul id="lista" class="lista"></ul>
+  </section>
+
+  <section id="aprender" hidden>
+    <h1>Aprender</h1>
+    <div id="modos">
+      <button class="tarjeta modo" id="modo-aleatorio"><b>Aleatorio</b><span id="modo-texto"></span></button>
+      <p class="aviso" id="modo-aviso" role="status"></p>
+    </div>
+    <div id="tanda" hidden>
+      <div class="fila"><span id="t-num"></span><button class="enlace" id="t-salir">Salir</button></div>
+      <progress id="t-prog" max="10"></progress>
+      <form id="f-resp" class="tarjeta" autocomplete="off">
+        <label for="resp" id="t-sentido"></label>
+        <p id="t-pregunta"></p>
+        <input id="resp" autocapitalize="none" autocorrect="off" autocomplete="off" spellcheck="false" placeholder="Tu respuesta">
+        <div class="botones">
+          <button type="button" id="t-nose">No la sé</button>
+          <button class="principal" id="t-boton">Comprobar</button>
+        </div>
+        <div id="t-solucion" role="status"></div>
+      </form>
+    </div>
+    <div id="resumen" hidden></div>
+  </section>
+
+  <section id="estadisticas" hidden>
+    <h1>Estadísticas</h1>
+    <div id="est"></div>
+    <h2>Copia de seguridad</h2>
+    <div class="tarjeta">
+      <p class="nota">Las palabras solo están en este dispositivo. Exporta una copia de vez en cuando.</p>
+      <div class="botones">
+        <button id="exportar">Exportar</button>
+        <button id="importar">Importar</button>
+      </div>
+      <input type="file" id="archivo" accept=".json,application/json" hidden>
+      <p class="aviso" id="c-aviso" role="status"></p>
+    </div>
+  </section>
+</main>
+
+<nav aria-label="Pestañas">
+  <button data-tab="introducir"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Introducir</button>
+  <button data-tab="aprender"><svg viewBox="0 0 24 24"><path d="M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14"/></svg>Aprender</button>
+  <button data-tab="estadisticas"><svg viewBox="0 0 24 24"><path d="M4 18l5-6 4 3 7-9"/></svg>Estadísticas</button>
+</nav>
+
+<dialog id="editor">
+  <form id="f-editar" autocomplete="off">
+    <h2>Editar palabra</h2>
+    <label for="e-de">Alemán</label>
+    <input id="e-de" lang="de" autocapitalize="none" autocorrect="off" spellcheck="false">
+    <label for="e-es">Español</label>
+    <input id="e-es" lang="es" autocapitalize="none" autocorrect="off" spellcheck="false">
+    <label for="e-verbo">¿Es un verbo?</label>
+    <select id="e-verbo"><option value="">Automático</option><option value="si">Sí</option><option value="no">No</option></select>
+    <div id="e-formas">
+      <label for="e-pasado">Pasado</label>
+      <input id="e-pasado" lang="de" autocapitalize="none" autocorrect="off" spellcheck="false">
+      <label for="e-participio">Participio</label>
+      <input id="e-participio" lang="de" autocapitalize="none" autocorrect="off" spellcheck="false">
+      <p class="nota">En gris, lo calculado. Escribe solo si quieres corregirlo.</p>
+    </div>
+    <p class="aviso mal" id="e-aviso" role="status"></p>
+    <div class="botones">
+      <button type="button" id="e-cancelar">Cancelar</button>
+      <button class="principal">Guardar</button>
+    </div>
+    <button type="button" class="enlace peligro" id="e-borrar">Borrar palabra</button>
+  </form>
+</dialog>
+<script type="module" src="app.js"></script>
+</body>
+</html>

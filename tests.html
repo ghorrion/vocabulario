@@ -1,0 +1,131 @@
+<!doctype html><meta charset="utf-8"><title>Pruebas</title><pre id="out">ejecutando…</pre>
+<script type="module">
+import * as L from './logic.js';
+import * as V from './verbs.js';
+import { abrir, validarCopia } from './db.js';
+let n = 0; const fallos = [];
+const eq = (a, b, m) => { n++; if (JSON.stringify(a) !== JSON.stringify(b)) fallos.push(`${m}: ${JSON.stringify(a)} ≠ ${JSON.stringify(b)}`); };
+try {
+  // Corrección
+  const c = (r, de, es, s) => L.corregir(r, { de, es }, s);
+  eq(c('ARBOL', 'der Baum', 'árbol', 'de'), true, 'tildes');
+  eq(c(' el  coche. ', 'das Auto', 'el coche', 'de'), true, 'espacios');
+  eq(c('auto', 'das Auto', 'coche, auto', 'de'), true, 'variante');
+  eq(c('auto, coche', 'das Auto', 'coche, auto', 'de'), true, 'dos variantes');
+  eq(c('auto, casa', 'das Auto', 'coche, auto', 'de'), false, 'una mal');
+  eq(c('ano', 'das Jahr', 'año', 'de'), false, 'ñ');
+  eq(c('AÑO', 'das Jahr', 'año', 'de'), true, 'Ñ');
+  eq(c('an\u0303o', 'das Jahr', 'año', 'de'), true, 'ñ descompuesta');
+  eq(c('pinguino', 'der Pinguin', 'pingüino', 'de'), true, 'diéresis es');
+  eq(c('schoen', 'schön', 'bonito', 'es'), true, 'oe');
+  eq(c('schon', 'schön', 'bonito', 'es'), false, 'schon');
+  eq(c('STRASSE', 'Straße', 'calle', 'es'), true, 'ss');
+  eq(c('hund', 'der Hund', 'perro', 'es'), false, 'artículo');
+  eq(c('der hund', 'der Hund', 'perro', 'es'), true, 'con artículo');
+  eq(c('', 'der Hund', 'perro', 'es'), false, 'vacía');
+  eq(c(',', 'der Hund', 'perro', 'es'), false, 'solo coma');
+  eq(c('llegar', 'ankommen', 'llegar (a un sitio)', 'de'), true, 'paréntesis');
+  const sin = [{ id: 1, de: 'das Auto', es: 'coche, auto' }, { id: 2, de: 'der Wagen', es: 'coche' }];
+  eq(L.corregir('der wagen', sin[0], 'es', sin), true, 'sinónimo');
+  eq(L.fusionar('coche', 'Coche, auto'), 'coche, auto', 'fusionar');
+  eq(L.buscarAlemana('DAS auto', sin)?.id, 1, 'duplicada');
+  // Sorteo
+  const ps = Array.from({ length: 20 }, (_, i) => ({ id: i, aciertos: i < 10 ? 0 : 9 }));
+  let pocos = 0, sentidos = 0;
+  for (let i = 0; i < 1000; i++) {
+    const t = L.crearTanda(ps);
+    if (t.length !== 10 || new Set(t.map(q => q.id)).size !== 10) { eq(0, 1, 'repetida'); break; }
+    pocos += t.filter(q => q.id < 10).length; sentidos += t.filter(q => q.sentido === 'de').length;
+  }
+  eq(pocos > 7500, true, `sesgo (${pocos}/10000)`);
+  eq(sentidos > 4700 && sentidos < 5300, true, `sentidos ${sentidos}`);
+  for (let i = 0; i < 200; i++) {
+    const t = L.crearTanda(ps.slice(0, 3));
+    if (t.length !== 10 || t.some((q, j) => j && q.id === t[j - 1].id)) { eq(0, 1, 'seguidas'); break; }
+  }
+  eq(L.crearTanda(ps.slice(0, 1)).length, 10, 'una palabra');
+  eq(L.crearTanda([]).length, 0, 'ninguna');
+  // Verbos
+  for (const l of `gehen|ging|gegangen
+sein|war|gewesen
+essen|aß|gegessen
+bringen|brachte|gebracht
+beißen|biss|gebissen
+schliessen|schloss|geschlossen
+machen|machte|gemacht
+arbeiten|arbeitete|gearbeitet
+öffnen|öffnete|geöffnet
+zeichnen|zeichnete|gezeichnet
+wohnen|wohnte|gewohnt
+lernen|lernte|gelernt
+wandern|wanderte|gewandert
+lächeln|lächelte|gelächelt
+hindern|hinderte|gehindert
+antworten|antwortete|geantwortet
+beten|betete|gebetet
+reinigen|reinigte|gereinigt
+dauern|dauerte|gedauert
+frühstücken|frühstückte|gefrühstückt
+studieren|studierte|studiert
+abonnieren|abonnierte|abonniert
+ausprobieren|probierte aus|ausprobiert
+einfrieren|fror ein|eingefroren
+aufstehen|stand auf|aufgestanden
+einkaufen|kaufte ein|eingekauft
+anrufen|rief an|angerufen
+fernsehen|sah fern|ferngesehen
+kennenlernen|lernte kennen|kennengelernt
+herausfinden|fand heraus|herausgefunden
+vorbereiten|bereitete vor|vorbereitet
+anerkennen|erkannte an|anerkannt
+verstehen|verstand|verstanden
+verlieren|verlor|verloren
+beginnen|begann|begonnen
+bekommen|bekam|bekommen
+besuchen|besuchte|besucht
+beantworten|beantwortete|beantwortet
+beauftragen|beauftragte|beauftragt
+begleiten|begleitete|begleitet
+begegnen|begegnete|begegnet
+gehören|gehörte|gehört
+entscheiden|entschied|entschieden
+verändern|veränderte|verändert
+übersetzen|übersetzte|übersetzt
+umarmen|umarmte|umarmt
+umziehen|zog um|umgezogen
+wiederholen|wiederholte|wiederholt
+unterhalten|unterhielt|unterhalten
+sich waschen|wusch sich|gewaschen
+sich anziehen|zog sich an|angezogen
+spazieren gehen|ging spazieren|spazieren gegangen
+Rad fahren|fuhr Rad|Rad gefahren
+leidtun|tat leid|leidgetan`.split('\n')) {
+    const [v, past, part] = l.split('|');
+    eq(V.formasVerbo(v), { past, part }, v);
+  }
+  for (const [de, es, r] of [['offen', 'abierto', false], ['gestern', 'ayer', false], ['der Wagen', 'coche', false],
+    ['das Essen', 'comer', false], ['gehen', 'ir', true], ['lachen', 'reír', true], ['sich waschen', 'lavarse', true],
+    ['wissen', 'conocimiento, saber', true], ['rot', 'enrojecer', false], ['spazieren gehen', 'dar un paseo', true]])
+    eq(V.pareceVerbo(de, es), r, `¿verbo? ${de}`);
+  eq(V.formasDePalabra({ de: 'offen', es: 'abierto' }), null, 'no verbo');
+  eq(V.formasDePalabra({ de: 'gehen', es: 'ir', verbo: 'no' }), null, 'forzado no');
+  eq(V.formasDePalabra({ de: 'gehen', es: 'ir', pasado: 'X' }), { past: 'X', part: 'gegangen' }, 'a mano');
+  // Base de datos
+  const N = 'vocabulario-pruebas';
+  await new Promise(r => { const q = indexedDB.deleteDatabase(N); q.onsuccess = q.onerror = r; });
+  let db = await abrir(N);
+  const id = await db.guardarPalabra({ de: 'gehen', es: 'ir', aciertos: 0, intentos: 0 });
+  await db.guardarRespuesta({ id, de: 'gehen', es: 'ir', aciertos: 1, intentos: 1 }, { x: 1 }, { fecha: 5, aciertos: 7, total: 10 });
+  db.cerrar(); db = await abrir(N);
+  eq((await db.palabras())[0].aciertos, 1, 'persistencia');
+  eq((await db.enCurso()).x, 1, 'en curso');
+  const copia = JSON.parse(JSON.stringify({ app: 'vocabulario', palabras: await db.palabras(), tandas: await db.tandas() }));
+  await db.borrarPalabra(id); eq((await db.palabras()).length, 0, 'borrar');
+  await db.reemplazarTodo(validarCopia(copia));
+  eq([(await db.palabras()).length, (await db.tandas())[0].aciertos, await db.enCurso() ?? null], [1, 7, null], 'importar');
+  let error = false; try { validarCopia({ palabras: [] }); } catch { error = true; } eq(error, true, 'copia inválida');
+  db.cerrar(); indexedDB.deleteDatabase(N);
+} catch (e) { fallos.push('EXCEPCIÓN ' + e.stack); }
+document.getElementById('out').textContent = `${n} comprobaciones, ${fallos.length} fallos\n` + fallos.join('\n');
+document.title = 'fin';
+</script>
