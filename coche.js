@@ -3,8 +3,6 @@ import { crearTanda, juzgarVoz, respuestaSiNo } from './logic.js';
 
 const VOZ = { de: 'de-DE', es: 'es-ES' };
 const esperar = ms => new Promise(r => setTimeout(r, ms));
-// Safari baja el volumen de la voz si el micrófono sigue reservado: se cambia en cada turno.
-const sesionAudio = tipo => { try { if (navigator.audioSession) navigator.audioSession.type = tipo; } catch { /* no disponible */ } };
 
 /* ---------- Hablar ---------- */
 let frase; // referencia viva: si se pierde, algunos navegadores no avisan del final
@@ -66,11 +64,63 @@ function escuchar(idioma, { soloProbar = false } = {}) {
   });
 }
 
+/* ---------- Prueba del micrófono ---------- */
+// Escucha apuntando todo lo que pasa. nivel: 0 nada, 1 error, 2 arranca, 3 detecta sonido, 4 entiende.
+function sondear(ms) {
+  return new Promise(fin => {
+    if (!Reconocedor) return fin({ nivel: 0, detalle: 'no existe' });
+    const r = new Reconocedor();
+    let nivel = 0, detalle = 'sin respuesta', hecho = false;
+    const cerrar = () => {
+      if (hecho) return;
+      hecho = true;
+      clearTimeout(reloj);
+      oyendo = null;
+      try { r.abort(); } catch { /* ya parado */ }
+      fin({ nivel, detalle });
+    };
+    const sube = (n, d) => { if (n > nivel) { nivel = n; detalle = d; } };
+    const reloj = setTimeout(cerrar, ms);
+    r.lang = VOZ.es;
+    r.interimResults = true;
+    r.onstart = () => sube(2, 'arranca, pero no oye');
+    r.onsoundstart = r.onspeechstart = () => sube(3, 'oye, pero no entiende');
+    r.onresult = ev => { sube(4, `entiende: ${ev.results[0][0].transcript}`); if (ev.results[0].isFinal) cerrar(); };
+    r.onerror = ev => { if (nivel < 4) { detalle = `${detalle} (${ev.error})`; nivel = nivel || 1; } cerrar(); };
+    r.onend = cerrar;
+    oyendo = { cancelar: cerrar };
+    try { r.start(); } catch (e) { nivel = 1; detalle = e.name; cerrar(); }
+  });
+}
+
+// Micrófono sin el reconocimiento de Apple. nivel: 0 no se puede abrir, 1 silencio, 2 llega sonido.
+async function medirSonido(ms) {
+  let flujo, ctx;
+  try {
+    flujo = await navigator.mediaDevices.getUserMedia({ audio: true });
+    ctx = new (window.AudioContext || window.webkitAudioContext)();
+    await Promise.race([ctx.resume(), esperar(1000)]);
+    const an = ctx.createAnalyser(), datos = new Float32Array(an.fftSize);
+    ctx.createMediaStreamSource(flujo).connect(an);
+    let pico = 0;
+    for (const hasta = Date.now() + ms; Date.now() < hasta; await esperar(50)) {
+      an.getFloatTimeDomainData(datos);
+      for (const x of datos) pico = Math.max(pico, Math.abs(x));
+    }
+    return { nivel: pico > 0.02 ? 2 : 1, detalle: `volumen ${Math.round(pico * 100)} (${ctx.state})` };
+  } catch (e) {
+    return { nivel: 0, detalle: e.name || 'error' };
+  } finally {
+    flujo?.getTracks().forEach(t => t.stop());
+    ctx?.close().catch(() => {});
+  }
+}
+
 /* ---------- Juego ---------- */
 const PARADO = Symbol('parado');
 
 // pintar(estado, datos) dibuja la pantalla.
-// Estados: preparando, palabra, escucha, solucion, preguntar, sinVoz, pausa, fin.
+// Estados: preparando, prueba, palabra, escucha, solucion, preguntar, sinVoz, pausa, fin.
 export function crearCoche({ palabras, formas, pintar }) {
   let turno = 0;        // cambia al parar: lo que estuviera en marcha se abandona
   let partida = null;   // solo en memoria
@@ -95,7 +145,6 @@ export function crearCoche({ palabras, formas, pintar }) {
     window.speechSynthesis?.cancel();
     bloqueo?.release?.().catch(() => {});
     bloqueo = null;
-    sesionAudio('auto');
   }
 
   // Ejecuta fn y la abandona en silencio si se para el juego.
@@ -110,9 +159,8 @@ export function crearCoche({ palabras, formas, pintar }) {
       ui('sinVoz', { codigo: e.message });
     }
   }
-  const hablar = (paso, texto, idioma) => { sesionAudio('playback'); return paso(decir(texto, idioma)); };
+  const hablar = (paso, texto, idioma) => paso(decir(texto, idioma));
   const oir = async (paso, idioma) => {
-    sesionAudio('play-and-record');
     await paso(esperar(200)); // para que no se oiga a sí misma
     return paso(escuchar(idioma));
   };
@@ -205,6 +253,31 @@ export function crearCoche({ palabras, formas, pintar }) {
     empezar: conMicro => arrancar(conMicro, false),
     seguir: () => arrancar(partida.conMicro, true),
     otra: () => arrancar(partida.conMicro, false),
+    // Cuatro pruebas por separado: escuchar tras un toque, abrir el micrófono, hablar y escuchar sin toque.
+    probar: () => {
+      parar();
+      partida = null;
+      const lineas = [], codigo = [navigator.standalone || matchMedia('(display-mode: standalone)').matches ? 'app' : 'web'];
+      const ver = aviso => ui('prueba', { lineas: [...lineas], aviso, codigo: aviso ? null : codigo.join('-') });
+      const anotar = (letra, nombre, r) => { lineas.push(`${nombre}: ${r.detalle}`); codigo.push(letra + r.nivel); };
+      const primera = sondear(8000);
+      ver('Di en voz alta: uno, dos, tres.');
+      return ejecutar(async paso => {
+        anotar('A', '1. Escuchar', await paso(primera));
+        ver('Otra vez: uno, dos, tres.');
+        await paso(esperar(500));
+        anotar('B', '2. Micrófono', await paso(medirSonido(4000)));
+        ver('Ahora hablo yo.');
+        const t0 = Date.now();
+        await paso(decir('Ahora hablo yo. Después, di otra vez uno, dos, tres.', 'es'));
+        const s = Math.round((Date.now() - t0) / 100) / 10;
+        anotar('C', '3. Hablar', { nivel: s < 1 ? 0 : s > 11 ? 1 : 2, detalle: `${s} s` });
+        ver('Por última vez: uno, dos, tres.');
+        await paso(esperar(300));
+        anotar('D', '4. Escuchar después de hablar', await paso(sondear(8000)));
+        ver(null);
+      });
+    },
     noMas: () => { parar(); return ejecutar(terminar); },
     salir: () => { parar(); partida = null; enMarcha = false; },
   };

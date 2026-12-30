@@ -410,7 +410,11 @@ function pintarCoche(estado, d) {
   const botones = (...bs) => el('div', { className: 'botones' }, ...bs);
   const palabra = d.texto ? [linea(`Palabra ${d.n} de ${d.total}`, 'nota'), el('p', { className: 'grande', lang: d.idioma, textContent: d.texto })] : [];
   const contenido = {
-    preparando: () => [linea('Preparando… Si te lo pide, permite el micrófono.')],
+    preparando: () => [linea('Preparando… Si te lo pide, permite el micrófono.'),
+      linea('¿Se queda aquí parado?', 'nota'), botones(boton('Probar micrófono', coche.probar), boton('Sin micrófono', () => coche.empezar(false)))],
+    prueba: () => [linea(d.aviso || 'Prueba terminada', 'grande'), ...d.lineas.map(t => linea(t, 'nota')),
+      ...(d.codigo ? [linea(d.codigo, 'grande'), linea('Este es el código de la prueba.', 'nota'),
+        botones(boton('Repetir', coche.probar), boton('Jugar', () => coche.empezar(true), 'principal'))] : [])],
     palabra: () => [...palabra, linea('🔊')],
     escucha: () => [...palabra, linea(d.conMicro ? '🎤 Contesta ahora' : 'Contesta en voz alta…')],
     solucion: () => [...palabra,
@@ -424,6 +428,7 @@ function pintarCoche(estado, d) {
     sinVoz: () => [linea('No puedo escucharte', 'grande'), linea(MOTIVOS[d.codigo] || 'El reconocimiento de voz no ha respondido.', ''),
       linea(`Código: ${d.codigo}`, 'nota'),
       linea('Puedes jugar sin micrófono: digo la palabra, te dejo 5 segundos para contestar y digo la solución.', 'nota'),
+      boton('Probar micrófono', coche.probar, 'enlace'),
       botones(boton('Reintentar', () => coche.empezar(true)), boton('Sin micrófono', () => coche.empezar(false), 'principal'))],
     fin: () => [linea('Hasta luego', 'grande'), linea('El juego ha terminado. Ya puedes cerrar la app.', '')],
   }[estado]();
