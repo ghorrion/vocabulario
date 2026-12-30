@@ -115,7 +115,8 @@ const PARADO = Symbol('parado');
 
 // pintar(estado, datos) dibuja la pantalla.
 // Estados: preparando, ronda, espera, prueba, palabra, escucha, solucion, preguntar, sinVoz, pausa, fin.
-export function crearCoche({ palabras, formas, pintar }) {
+// pausaBluetooth() da los segundos que se espera tras cada escucha (0 = sin Bluetooth).
+export function crearCoche({ palabras, formas, pintar, pausaBluetooth = () => 0 }) {
   let turno = 0;        // cambia al parar: lo que estuviera en marcha se abandona
   let partida = null;   // solo en memoria
   let enMarcha = false;
@@ -155,10 +156,21 @@ export function crearCoche({ palabras, formas, pintar }) {
     }
   }
   const hablar = (paso, texto, idioma) => paso(decir(texto, idioma));
+  // Con el Bluetooth del coche, abrir el micrófono lo pasa a modo llamada y al cerrarlo vuelve a música:
+  // lo que suena durante el cambio llega tarde o se pierde, y iOS no avisa. Por eso se espera a los dos lados.
+  async function escucharConPausas(paso, idioma, { primera, alAbrir, alCerrar }) {
+    if (pausaBluetooth()) await paso(esperar(500)); // que el micrófono no corte el final de la frase
+    alAbrir();
+    const oidoAhora = await paso(escuchar(idioma, { primera }));
+    const pausa = pausaBluetooth();
+    if (pausa) { alCerrar(); await paso(esperar(pausa * 1000)); }
+    return oidoAhora;
+  }
   // Siempre justo después de hablar. Si repetidamente no llega sonido, avisa en vez de seguir a ciegas.
   let oido = false, silencios = 0;
-  const oir = async (paso, idioma) => {
-    const { textos, sonido } = await paso(escuchar(idioma, { primera: !oido && !silencios }));
+  const oir = async (paso, idioma, alAbrir = () => {}) => {
+    const { textos, sonido } = await escucharConPausas(paso, idioma,
+      { primera: !oido && !silencios, alAbrir, alCerrar: () => ui('espera') });
     if (sonido || textos.length) { oido = true; silencios = 0; }
     else if (++silencios >= (oido ? 4 : 2)) throw new SinVoz('sordo');
     return textos;
@@ -184,9 +196,9 @@ export function crearCoche({ palabras, formas, pintar }) {
       do {
         ui('palabra', datos);
         await hablar(paso, p[sentido], sentido);
-        ui('escucha', { ...datos, conMicro });
-        if (!conMicro) { await paso(esperar(5000)); break; }
-        const textos = await oir(paso, destino);
+        const contesta = () => ui('escucha', { ...datos, conMicro });
+        if (!conMicro) { contesta(); await paso(esperar(5000)); break; }
+        const textos = await oir(paso, destino, contesta);
         juicio = juzgarVoz(textos, p, sentido, palabras());
         datos.oido = textos[0];
         if (juicio === 'nada') intentos++;
@@ -198,7 +210,9 @@ export function crearCoche({ palabras, formas, pintar }) {
       const f = formas(p);
       ui('solucion', { ...datos, juicio, de: p.de, es: p.es, formas: f });
       if (juicio === 'bien') {
-        if (!await paso(sonarAcierto())) await hablar(paso, 'Correcto', 'es');
+        // Con Bluetooth, mejor la voz: Web Audio puede quedarse atascado al cambiar de modo.
+        const campanilla = !(conMicro && pausaBluetooth()) && await paso(sonarAcierto());
+        if (!campanilla) await hablar(paso, 'Correcto', 'es');
       } else {
         const aviso = { mal: 'No. Es', articulo: 'Casi. Falla el artículo. Es', nada: 'La respuesta es' }[juicio];
         if (aviso) await hablar(paso, aviso, 'es');
@@ -281,10 +295,10 @@ export function crearCoche({ palabras, formas, pintar }) {
         for (let n = 1; n <= 3; n++) {
           ver('Escucha…');
           await hablar(paso, `Prueba ${n}. Di: uno, dos, tres.`, 'es');
-          ver('🎤 Di: uno, dos, tres');
           let nivel, detalle;
           try {
-            const { textos, sonido } = await paso(escuchar('es', { primera: n === 1 }));
+            const { textos, sonido } = await escucharConPausas(paso, 'es',
+              { primera: n === 1, alAbrir: () => ver('🎤 Di: uno, dos, tres'), alCerrar: () => ver('Un momento…') });
             nivel = textos.length ? 3 : sonido ? 2 : 1;
             detalle = textos[0] ? `entiendo «${textos[0]}»` : sonido ? 'oigo, pero no entiendo' : 'no me llega sonido';
           } catch (e) {

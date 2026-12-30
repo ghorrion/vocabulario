@@ -381,7 +381,16 @@ function pintarResumen() {
 
 /* ---------- Coche ---------- */
 let enCoche = false;
-const coche = crearCoche({ palabras: () => palabras, formas: formasDePalabra, pintar: pintarCoche });
+// Segundos de espera para el Bluetooth del coche. La web no puede saber si está conectado: se elige a mano.
+let pausaBluetooth = 0;
+try { pausaBluetooth = [1, 2, 3].find(s => s === Number(localStorage.getItem('pausaBluetooth'))) || 0; } catch { /* sin almacenamiento */ }
+const textoBluetooth = () => 'Bluetooth: ' + (pausaBluetooth ? `${pausaBluetooth} s` : 'no');
+function cambiarBluetooth(ev) {
+  pausaBluetooth = (pausaBluetooth + 1) % 4;
+  try { localStorage.setItem('pausaBluetooth', pausaBluetooth); } catch { /* vale solo para esta vez */ }
+  ev.currentTarget.textContent = textoBluetooth();
+}
+const coche = crearCoche({ palabras: () => palabras, formas: formasDePalabra, pintar: pintarCoche, pausaBluetooth: () => pausaBluetooth });
 function cerrarCoche() {
   if (!enCoche) return;
   coche.salir();
@@ -436,6 +445,7 @@ function pintarCoche(estado, d) {
   }[estado]();
   $('coche').replaceChildren(
     el('div', { className: 'fila' }, el('span', { textContent: 'Coche' }),
+      boton(textoBluetooth(), cambiarBluetooth, 'enlace'),
       boton(estado === 'fin' ? 'Volver' : 'Salir', () => { cerrarCoche(); pintarAprender(); }, 'enlace')),
     el('div', { className: 'tarjeta' }, ...contenido));
 }
