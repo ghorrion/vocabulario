@@ -6,7 +6,7 @@ const esperar = ms => new Promise(r => setTimeout(r, ms));
 
 /* ---------- Hablar ---------- */
 let frase; // referencia viva: si se pierde, algunos navegadores no avisan del final
-function decir(texto, idioma, { tono = 1, velocidad = 0.95, preferida } = {}) {
+function decir(texto, idioma, { tono = 1, velocidad = 0.95, volumen = 1, preferida } = {}) {
   return new Promise(fin => {
     const limpio = texto.replace(/[()]/g, ' ').trim();
     if (!limpio || !window.speechSynthesis) return fin();
@@ -18,6 +18,7 @@ function decir(texto, idioma, { tono = 1, velocidad = 0.95, preferida } = {}) {
     if (voz) frase.voice = voz;
     frase.rate = velocidad;
     frase.pitch = tono;
+    frase.volume = volumen;
     // iOS a veces no avisa de que ha terminado: no esperar para siempre.
     const tope = setTimeout(() => { speechSynthesis.cancel(); fin(); }, 4000 + limpio.length * 150);
     frase.onend = frase.onerror = () => { clearTimeout(tope); fin(); };
@@ -159,7 +160,12 @@ export function crearCoche({ palabras, formas, pintar, pausaBluetooth = () => 0 
   // Con el Bluetooth del coche, abrir el micrófono lo pasa a modo llamada y al cerrarlo vuelve a música:
   // lo que suena durante el cambio llega tarde o se pierde, y iOS no avisa. Por eso se espera a los dos lados.
   async function escucharConPausas(paso, idioma, { primera, alAbrir, alCerrar }) {
-    if (pausaBluetooth()) await paso(esperar(500)); // que el micrófono no corte el final de la frase
+    // El coche suena con retraso: iOS da la frase por dicha antes de que se oiga, y abrir el micrófono
+    // tira lo que falte (una palabra corta, entera). Tras la espera, una frase muda: hay que abrir recién hablado.
+    if (pausaBluetooth()) {
+      await paso(esperar(500 + pausaBluetooth() * 500));
+      await paso(decir('a', 'es', { volumen: 0 }));
+    }
     alAbrir();
     const oidoAhora = await paso(escuchar(idioma, { primera }));
     const pausa = pausaBluetooth();
@@ -194,6 +200,9 @@ export function crearCoche({ palabras, formas, pintar, pausaBluetooth = () => 0 
       const datos = { n: partida.i + 1, total: preguntas.length, texto: p[sentido], idioma: sentido };
       let juicio, intentos = 0;
       do {
+        // Tras un silencio el coche puede comerse el principio: que se coma el aviso y no la palabra.
+        const aviso = intentos || juicio === 'repite' ? 'Otra vez' : partida.i ? 'Siguiente' : '';
+        if (aviso && conMicro && pausaBluetooth()) await hablar(paso, aviso, 'es');
         ui('palabra', datos);
         await hablar(paso, p[sentido], sentido);
         const contesta = () => ui('escucha', { ...datos, conMicro });
@@ -219,7 +228,7 @@ export function crearCoche({ palabras, formas, pintar, pausaBluetooth = () => 0 
         await hablar(paso, p[destino], destino);
       }
       if (f) await hablar(paso, `${f.past}, ${f.part}`.replace(/—,? ?/g, ''), 'de');
-      await paso(esperar(700));
+      await paso(esperar(conMicro && pausaBluetooth() ? 200 : 700));
     }
     await preguntar(paso);
   }
